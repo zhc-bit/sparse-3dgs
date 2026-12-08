@@ -107,6 +107,8 @@ def main():
             return float(np.mean([e[world]['hidden'][key] for e in entries]))
         summary[method] = dict(card_recall=avg('card','recall'), card_false_m2=avg('card','false_m2'),
                                empty_false_m2=avg('empty','false_m2'), twin_weak_mae_mm=float(np.mean(weak)),
+                               card_weak_mae_mm=float(np.mean([e['card']['weak']['mae_after_mm'] for e in entries])),
+                               empty_weak_mae_mm=float(np.mean([e['empty']['weak']['mae_after_mm'] for e in entries])),
                                valid_poses=valid, clips=len(valid))
         print(method, summary[method], flush=True)
     write_json(args.out / 'summary.json', dict(policies=summary, slots=rows))

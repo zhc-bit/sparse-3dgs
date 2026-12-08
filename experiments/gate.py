@@ -45,7 +45,7 @@ def photometric_costs(data, depths, device):
             p = (xyz @ E[i, :3, :3].T + E[i, :3, 3]) @ K[i].T
             uv = p[..., :2] / p[..., 2:]
             inside = (p[..., 2] > 0) & ((uv > 1) & (uv < 2 * norm - 1)).all(-1)
-            warped = F.grid_sample(images[i:i + 1], (uv / norm - 1)[None],
+            warped = F.grid_sample(images[i:i + 1], (uv / ((w - 1) / 2) - 1 if w == h else uv / norm - 1)[None],
                                    mode="bilinear", align_corners=True)[0]
             residual = (images[0] - warped).abs().clamp(max=.15).mean(0)
             support = avg(inside)
