@@ -1,0 +1,23 @@
+# Isolated Linux Python 3.12 environment, CUDA 12.1 wheels with SM 7.0 kernels.
+torch==2.4.1
+torchvision==0.19.1
+xformers==0.0.28.post1
+numpy==1.26.4
+opencv-python-headless==4.10.0.84
+Pillow>=10,<12
+einops>=0.7
+tqdm
+omegaconf==2.3.0
+open_clip_torch==2.22.0
+transformers==4.45.2
+diffusers==0.30.3
+pytorch-lightning==2.4.0
+kornia==0.7.4
+huggingface-hub>=0.25,<0.27
+scipy>=1.12,<1.16
+matplotlib<3.11
+safetensors
+timm==1.0.11
+torchmetrics==1.5.2
+setuptools<76
+packaging<25
