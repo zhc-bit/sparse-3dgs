@@ -180,6 +180,22 @@ def support_report(data, fusion=False):
                if fusion else "随机列按各场景相同更新数量计算均匀随机选择的精确期望。恶化相对空间中位数计算。")]
 
 
+def readers_report(data):
+    rows = []
+    for k,label in (("fixed","固定"),("active","主动")):
+        total = data["totals"][k]
+        for key,name in (("chain","链式光流"),("direct","逐帧光流"),("learned","MASt3R 互检")):
+            m = total[key]
+            rows.append([label,name,m["valid"],m["usable_count"],value(m["median_mm"]),
+                         value(m["max_mm"]),m["reasons"].get("anchor_support",0),
+                         m["reasons"].get("held_reprojection",0)])
+    return [table(["轨迹","读出","通过帧 / 192","至少三帧的片段 / 12","位移中位 mm","最大位移 mm",
+                   "锚点不足帧","留出重投影失败帧"], rows),
+            f"三个随机种子，四个旋转，固定与主动各 12 段。24 次调用共得到 {data['distinct_clips']} 份不同的帧序列。"
+            "相同种子和相机指令可能产生重复序列。位移只在通过定姿的帧上计算，指令终点为 380 mm。"
+            "至少三帧只表示达到读出的帧数条件。只有原始链式光流分支参与前述几何写回，替换匹配器的结果用于定位瓶颈。"]
+
+
 def render(root):
     lines = ["# 稀疏三视图实验记录", "核心问题是固定实拍输入和视频预算后，主动选择相机路径能否增加隐藏表面恢复，同时控制误补。",
              "## 证据边界", "逐景数值为深度 MAE，单位为 mm。各场景等权，P90 列取逐景第 90 百分位的均值。破折号表示缺项或不适用。"]
@@ -222,7 +238,13 @@ def render(root):
             section(f"重采样复核，种子 {seed}",path,lambda d: stability_report(d)[:1])
     section("理想帧下的选路", runs / "routes/summary.json", route_report)
     section("理想帧下的取帧", runs / "timing/summary.json", timing_report)
-    section("CamI2V 生成视频配对审计", runs / "cami_twins/summary.json", twins_report)
+    if (runs / "cami_twins_s23/summary.json").is_file():
+        for seed in (23,42,71):
+            section(f"CamI2V 生成视频配对审计，种子 {seed}",runs / f"cami_twins_s{seed}/summary.json",twins_report)
+    else:
+        section("CamI2V 生成视频配对审计", runs / "cami_twins/summary.json", twins_report)
+    if (runs / "video_audit/summary.json").is_file():
+        section("生成视频的定姿瓶颈",runs / "video_audit/summary.json",readers_report)
 
     def compare(data):
         diff, total = data["differences"], data["total"]
