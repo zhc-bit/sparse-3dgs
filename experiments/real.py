@@ -45,12 +45,14 @@ def frozen(args):
     return load_npz(f), note["sha256"]
 
 
-def features(args, folder):
+def features(args, folder, *, crop=None):
     import torch
     from e1.prepare import _read, _roi, _calibration, _resize, _reprojection
 
     saved, note = folder / "features.npz", folder / "features.json"
     if saved.exists():
+        if read_json(note).get("crop") != crop:
+            raise ValueError("Refusing to mix crops in an existing result folder")
         _, digest = frozen(args)
         print("Verified existing features", digest)
         return
@@ -71,7 +73,7 @@ def features(args, folder):
             raise ValueError(f"Checkpoint mismatch at {file}")
     cameras = data / "cameras.npz"
     source = {i: data / "image" / f"{i:06d}.png" for i in IDS}
-    meta = dict(scan=str(args.scan), ids=IDS, stage="calibration", seed=23,
+    meta = dict(scan=str(args.scan), ids=IDS, stage="calibration", seed=23, crop=crop,
                 gpu=os.getenv("CUDA_VISIBLE_DEVICES"), torch=torch.__version__,
                 camera_unit_m=.001, ma=_revision(ma), da=_revision(da),
                 dust=_revision(ma / "dust3r"), croco=_revision(ma / "dust3r/croco"),
@@ -83,6 +85,8 @@ def features(args, folder):
         for i in IDS:
             image = _read(source[i], 3)
             view = dict(camera_id=i, size=[1600, 1200])
+            if crop is not None:
+                view["crop"] = crop
             roi, transform = _roi(view, image.shape)
             K, E, P, _ = _calibration(view, cams)
             E[:3, 3] *= .001
