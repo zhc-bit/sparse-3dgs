@@ -72,7 +72,7 @@ def subset(matches, shape, seed, scan, draw, attempt):
     return matches[keep]
 
 
-def draw_depth(data, base, anchor, xy, args, index):
+def draw_depth(data, base, anchor, xy, args, index, method="joint_median"):
     labels = np.ones(base.shape, np.int32)
     for attempt in range(16):
         matches = subset(data["matches"], base.shape, args.seed, args.scan, index, attempt)
@@ -87,7 +87,7 @@ def draw_depth(data, base, anchor, xy, args, index):
                 raise
             continue
         result = base.copy()
-        result[~anchor] = estimates[:, weighted.METHODS.index("joint_median")]
+        result[~anchor] = estimates[:, weighted.METHODS.index(method)]
         return result, attempt
     raise ValueError(f"Draw {index} has insufficient valid support after 16 attempts")
 

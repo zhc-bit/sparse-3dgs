@@ -6,7 +6,9 @@ umask 077
 cd "$(dirname "$0")/.."
 export PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-root="$TASK/runs/context"
+series=${SERIES:-context}
+[[ $series == context || $series == context_spatial ]]
+root="$TASK/runs/$series"
 mkdir -p "$root"
 IFS=, read -ra ids <<< "${CUDA_VISIBLE_DEVICES-0,1}"
 [[ ${#ids[@]} == 2 && ${ids[0]} != "${ids[1]}" ]]
@@ -19,12 +21,13 @@ worker() {
     for n in "${scans[@]}"; do
       if yield_video; then echo "$(date -Is) video pending $i $n" >> "$root/jobs.tsv"; return 0; fi
       echo "$(date -Is) start $i $n $slot" >> "$root/jobs.tsv"
-      "$PYTHON_BIN" -m experiments.context --root "$TASK" region --index "$i" --scan "$n" >> "$root/roi${i}_scan${n}.log" 2>&1 || { tail "$root/roi${i}_scan${n}.log"; return 1; }
+      "$PYTHON_BIN" -m experiments.context --root "$TASK" --series "$series" region --index "$i" --scan "$n" >> "$root/roi${i}_scan${n}.log" 2>&1 || { tail "$root/roi${i}_scan${n}.log"; return 1; }
       echo "$(date -Is) exit $i $n 0" >> "$root/jobs.tsv"
     done
   done
 }
 for c in 9 18 27; do
+  if ((c > ${MAX_WINDOWS:-27})); then break; fi
   if yield_video; then exit 0; fi
   worker 0 "$((c-9))" "$c" & a=$!
   worker 1 "$((c-9))" "$c" & b=$!
@@ -35,6 +38,6 @@ for c in 9 18 27; do
   if yield_video; then exit 0; fi
   for stage in finish score; do
     echo "$(date -Is) $c $stage"
-    CUDA_VISIBLE_DEVICES=${ids[0]} "$PYTHON_BIN" -m experiments.context --root "$TASK" "$stage" --count "$c"
+    CUDA_VISIBLE_DEVICES=${ids[0]} "$PYTHON_BIN" -m experiments.context --root "$TASK" --series "$series" "$stage" --count "$c"
   done
 done
