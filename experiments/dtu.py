@@ -44,7 +44,7 @@ HASHES = {
 # From the central directory of DTU's official Points.zip. The compressed
 # sizes differ on the mirror but the extracted sizes and CRCs must agree.
 PLY_INFO = {24: (139567352, 0x8F697FE8), 37: (139488728, 0x13281295),
-            40: (118093091, 0x839A7246), 106: (96193769, 0x6C7B109D)}
+            40: (118039091, 0x839A7246), 106: (96193769, 0x6C7B109D)}
 ARCHIVES = {
     "points": "https://roboimagedata2.compute.dtu.dk/data/MVS/Points.zip",
     "mirror": "https://www.modelscope.cn/datasets/anlorsp/dtu-sample/resolve/master/dtu-sample.zip",

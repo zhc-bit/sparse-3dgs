@@ -9,10 +9,13 @@ import numpy as np
 
 from e1.io import write_json
 from experiments.audit import aggregate, read_depth, read_points, strata, world_points
-from experiments.dtu import RangeReader, hashes, verify_truth
+from experiments.dtu import PLY_INFO, RangeReader, hashes, verify_truth
 
 
 class DTUExperiments(unittest.TestCase):
+    def test_scan40_member_from_official_directory(self):
+        self.assertEqual(PLY_INFO[40], (118_039_091, 0x839A7246))
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
