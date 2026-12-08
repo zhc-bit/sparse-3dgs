@@ -22,4 +22,5 @@ for batch in "$@"; do
     if wait "${p[i]}"; then echo "$(date -Is) $batch $i ok"; else tail "$out/worker$i.log"; rc=1; fi
   done
   ((rc==0)) || exit 1
+  "$PYTHON_BIN" -m experiments.pose_table --root "$TASK" --batch "$batch"
 done

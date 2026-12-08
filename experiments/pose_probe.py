@@ -1,6 +1,5 @@
 """Audit cached clips with independent frame matches. Never use camera commands to fit."""
 import argparse
-from collections import Counter
 import hashlib
 from pathlib import Path
 import sys
@@ -40,7 +39,7 @@ def matches(ref, target, uv, model):
     pair = tuple(dict(img=images[i:i+1],true_shape=np.array([[512,512]],np.int32),
                       idx=i,instance=str(i)) for i in range(2))
     result = inference([pair],model,"cuda",batch_size=1,verbose=False)
-    a,b = [result[f"pred{i}"]["desc"].squeeze(0).detach().float().flatten(0,1) for i in (1,2)]
+    a,b = [result[f"pred{i}"]["desc"].squeeze(0).detach().to("cuda").float().flatten(0,1) for i in (1,2)]
     if a.shape[0] != 512**2 or b.shape != a.shape:
         raise ValueError("Unexpected descriptor layout")
     xy = torch.as_tensor(uv*2+.5, device=a.device).round().long().clamp(0,511)
