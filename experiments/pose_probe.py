@@ -48,7 +48,7 @@ def matches(ref, target, uv, model):
     def coords(v):
         return (np.stack([v%512,v//512],axis=1)+.5)/2-.5
     back, goal = coords(p.cpu().numpy()),coords(q.cpu().numpy())
-    ok = (np.linalg.norm(back-uv,axis=1)<1.5) & readout._inside(goal,ref.shape)
+    ok = (np.linalg.norm(back-uv,axis=1)<1.5) & readout._inside(goal,ref.shape[:2])
     # Treat many-to-one collisions as ambiguous.
     _, index, counts = np.unique(goal,axis=0,return_inverse=True,return_counts=True)
     ok &= counts[index.reshape(-1)]==1
