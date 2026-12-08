@@ -119,9 +119,10 @@ def twins_report(data):
         v = data["policies"][name]
         rows.append([label, v["clips"], "、".join(map(str, v["valid_poses"])) or "—",
                      value(v["card_recall"], True), f"{v['card_false_m2']:.5f}",
-                     f"{v['empty_false_m2']:.5f}", value(v["twin_weak_mae_mm"])])
+                     f"{v['empty_false_m2']:.5f}", value(v["twin_weak_mae_mm"]), value(v.get("card_weak_mae_mm")),
+                     value(v.get("empty_weak_mae_mm"))])
     return [table(["策略", "视频数", "各段有效位姿数", "有面召回", "有面误补 m²", "空场误补 m²",
-                   "配对弱区 MAE mm"], rows),
+                   "配对弱区 MAE mm","有面弱区 mm","空场弱区 mm"], rows),
             "同一预测接受两套相反真值的审计。两套标签不增加独立观测，恢复隐藏结构仍依赖先验。"]
 
 
@@ -140,6 +141,43 @@ def stability_report(data):
                   [[f"{item['percent']}%", value(item["confidence"]["mae_mm"]),
                     value(item["shuffled"]["mae_mm"]), value(item["confidence"].get("risk5_given_update"), True),
                     value(item["shuffled"].get("risk5_given_update"), True)] for item in data["macro_curve"]])]
+
+
+def support_report(data, fusion=False):
+    if set(data["scenes"]) != set(SCANS):
+        raise ValueError("four complete scenes required")
+    names = ({"spatial_median": "空间中位数", "joint_median": "联合中位数",
+              "joint_median_flat": "全部窗口中位数", "joint_median_centre": "只融合中心窗口",
+              "joint_median_balanced": "按尺度等权", "verified_one_or_more": "一票且无反对",
+              "verified_both": "双源实拍同意"} if fusion else
+             {"spatial": "保留空间中位数", "joint": "全部改用联合中位数",
+              "avg": "来源平均", "worst": "来源保守估计", "rgb": "双源实拍同意",
+              "joint_test": "保守估计与实拍均同意", "joint_fit": "以联合估计复核",
+              "paired_fit": "两种估计都同意", "paired_rgb": "两种估计和实拍都同意"})
+    reference = "spatial_median" if fusion else "spatial"
+    rows = []
+    def vector(k):
+        return [(data["scenes"][s]["results"] if fusion else data["scenes"][s])[k]["mae_mm"]
+                for s in SCANS]
+    baseline = vector(reference)
+    for key, label in names.items():
+        if key not in data["macro"]:
+            continue
+        m = data["macro"][key]
+        v = vector(key)
+        if not math.isclose(fmean(v),m["mae_mm"],abs_tol=1e-7):
+            raise ValueError("incorrect scene average")
+        delta = [a-b for a,b in zip(v,baseline)]
+        worst = max((sum(delta)-x)/3 for x in delta)
+        extra = ([value(m["free_mae"])] if fusion else
+                 [value(m["fraction"],True),value(m["random_mm"])])
+        rows.append([label, *map(value,v), value(fmean(v)), value(worst), *extra,
+                     value(m["within10"],True), value(m["damage5"],True)])
+    extra = ["排除所有锚点后 MAE"] if fusion else ["更新率","等量随机 MAE"]
+    return [table(["方法",*SCANS,"等权 MAE","最差留一差值",*extra,"≤10 mm","恶化 >5 mm"],rows),
+            "最差留一差值为分别去掉一个场景后，相对空间中位数的三场景平均 MAE 差值中的最大值。负值代表每种留一组合均有改善。"
+            + ("排除锚点列只比较未命中原始及各窗口锚点的像素，跨窗口数量时评测集合会改变。恶化相对联合中位数计算。"
+               if fusion else "随机列按各场景相同更新数量计算均匀随机选择的精确期望。恶化相对空间中位数计算。")]
 
 
 def render(root):
@@ -170,6 +208,18 @@ def render(root):
         section(title, runs / key / "summary.json", lambda d: scene_report(d, key))
     lines.append("两种留出实验共享匹配器。代理误差可用于诊断，精度结论需由独立真值检验。")
     section("实拍证据重采样与同预算对照", runs / "stability/summary.json", stability_report)
+    for count in (9,18,27):
+        for group, label, fn in (("fusion_","裁剪融合",lambda d: support_report(d,True)),
+                                 ("context/prefix","比较候选表面",support_report),
+                                 ("context_spatial/prefix","更换估计器的配对复核",support_report)):
+            path = runs / (group + str(count)) / "summary.json"
+            if path.is_file():
+                section(f"{label}，每个场景 {count} 个窗口",path,fn)
+    lines.append("所有裁剪和重采样均来自同一组三张实拍。统计单位为场景。估计器可能偏向与自身相同的候选，需结合配对复核判断。")
+    for seed in (41,59,83,107):
+        path = runs / f"stability_s{seed}/summary.json"
+        if path.is_file():
+            section(f"重采样复核，种子 {seed}",path,lambda d: stability_report(d)[:1])
     section("理想帧下的选路", runs / "routes/summary.json", route_report)
     section("理想帧下的取帧", runs / "timing/summary.json", timing_report)
     section("CamI2V 生成视频配对审计", runs / "cami_twins/summary.json", twins_report)
@@ -190,7 +240,7 @@ def render(root):
                   "## 复现与恢复", f"任务根目录为 `{root}`。只在该目录下读取记录或续跑。"])
     for file, desc in (("run.json", "运行清单"), ("logs/events.tsv", "阶段事件"),
                        ("logs/freeze-sm70.txt", "环境版本"), ("logs/predictions-before-gt.sha256", "真值评测前的预测散列"),
-                       ("status.sh", "检查作业状态"), ("recover.sh", "确认旧进程和锁状态后恢复")):
+                       ("status.sh", "检查作业状态"), ("recover.sh", "四卡恢复入口，双卡时查阅本轮恢复记录")):
         marker = "" if (root / file).is_file() else "（未找到）"
         lines.append(f"- {desc} `{root / file}`{marker}")
     lines.append("## 报告输入")
