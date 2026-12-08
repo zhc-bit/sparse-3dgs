@@ -49,6 +49,6 @@ if __name__=="__main__":
     ap.add_argument("--root",required=True,type=Path)
     ap.add_argument("--batch",required=True)
     p=ap.parse_args()
-    if p.batch not in ("cami_main","cami_seed42","cami_seed71"):
+    if p.batch not in ("cami_main","cami_seed42","cami_seed71","cami_scale025"):
         ap.error("expected an E1 batch")
     report(p.root,p.batch)

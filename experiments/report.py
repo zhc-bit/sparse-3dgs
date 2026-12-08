@@ -196,6 +196,29 @@ def readers_report(data):
             "至少三帧只表示达到读出的帧数条件。只有原始链式光流分支参与前述几何写回，替换匹配器的结果用于定位瓶颈。"]
 
 
+def verification_report(data):
+    labels = {"control":"原始输入侧视图", "fixed":"固定轨迹", "active":"主动轨迹"}
+    rows = []
+    for k,label in labels.items():
+        s = data["summary"][k]
+        rows.append([label,"、".join(map(str,s["by_slot"])),s["valid"],value(s["max_mm"]),
+                     s["reasons"].get("anchor_support",0),s["reasons"].get("held_reprojection",0)])
+    return [table(["来源","逐案例通过帧数","通过合计","最大位移 mm","锚点不足","留出重投影失败"],rows),
+            "对照使用同一组受控输入的两张侧视图，每轮共八张。跨种子重复使用，不能累计为独立样本。"
+            "固定和主动各四段、各 64 帧。匹配用原始参考图，保留原始相机检验，不向几何模型写入。"]
+
+
+def scale_report(data):
+    policies = data["policies"]
+    rows = []
+    for k,label in (("fixed","固定"),("active","主动")):
+        v=policies[k]["methods"]
+        rows.append([label,*[v[name]["total"] for name in ("chain","direct","learned")],
+                     *[v[name]["at_least_three"] for name in ("chain","direct","learned")]])
+    return [table(["轨迹","链式通过帧","逐帧通过帧","互检通过帧","链式 ≥3 帧段数",
+                   "逐帧 ≥3 帧段数","互检 ≥3 帧段数"],rows)]
+
+
 def render(root):
     lines = ["# 稀疏三视图实验记录", "核心问题是固定实拍输入和视频预算后，主动选择相机路径能否增加隐藏表面恢复，同时控制误补。",
              "## 证据边界", "逐景数值为深度 MAE，单位为 mm。各场景等权，P90 列取逐景第 90 百分位的均值。破折号表示缺项或不适用。"]
@@ -245,6 +268,20 @@ def render(root):
         section("CamI2V 生成视频配对审计", runs / "cami_twins/summary.json", twins_report)
     if (runs / "video_audit/summary.json").is_file():
         section("生成视频的定姿瓶颈",runs / "video_audit/summary.json",readers_report)
+
+    for batch,label in (("cami_main","种子 23，尺度 1"),("cami_seed42","种子 42，尺度 1"),
+                        ("cami_seed71","种子 71，尺度 1"),("cami_scale025","种子 23，尺度 0.25")):
+        path = runs / ("pose_refined_"+batch) / "summary.json"
+        if path.is_file():
+            section("互检匹配与双向亚像素细化，"+label,path,verification_report)
+    small = runs / "cami_twins_scale025/summary.json"
+    if small.is_file():
+        section("相机条件尺度对照，种子 23，尺度 0.25",small,twins_report)
+        lines.append("受控轨迹终点保持 0.38 米。只改变传入冻结模型的平移缩放。这个对照由首轮结果触发，独立列示，不并入三个预定种子的汇总。")
+        for batch,label in (("cami_main","尺度 1"),("cami_scale025","尺度 0.25")):
+            path=runs / ("pose_probe_"+batch) / "summary.json"
+            if path.is_file():
+                section("同种子下的独立定姿，"+label,path,scale_report)
 
     def compare(data):
         diff, total = data["differences"], data["total"]

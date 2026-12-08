@@ -9,7 +9,7 @@ export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 IFS=, read -ra ids <<< "${CUDA_VISIBLE_DEVICES-0,1}"
 [[ ${#ids[@]} == 2 && ${ids[0]} != "${ids[1]}" ]]
 for batch in "$@"; do
-  [[ $batch =~ ^cami_(main|seed[0-9]+)$ ]]
+  [[ $batch =~ ^cami_(main|seed[0-9]+|scale025)$ ]]
   out="$TASK/runs/pose_probe_$batch"
   mkdir -p "$out"
   for i in 0 1; do

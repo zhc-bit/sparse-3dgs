@@ -80,6 +80,6 @@ def process(root, batch, out):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root",required=True,type=Path)
-    p.add_argument("--batch",required=True,choices=[b for _,b in BATCHES])
+    p.add_argument("--batch",required=True,choices=[b for _,b in BATCHES]+["cami_scale025"])
     a=p.parse_args()
     process(a.root,a.batch,a.root/"runs"/("pose_refined_"+a.batch))
