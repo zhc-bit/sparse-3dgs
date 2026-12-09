@@ -40,11 +40,47 @@ HASHES = {
         "1f39352320b4bae238f3fa5dadfe441031c4a9de8771bfb3db48d9533cdf4a70",
         "82546783ce8173157598d9b9cac98a28a57174e08667797b65d1c2d40faac847",
         "cf089aba702c283876d536debfab9acc1f5f3dedc3e337014e77e01485e40fb9"),
+    55: (
+        "e545d725e1b0b4d8c7600edd4d008fd10624fa3f08e0ffec96cc81953f90d9bf",
+        "d081a4d811995e551cebd6ac9d395280d712d1ba5e22a2586998e968ce001096",
+        "36b2405b4d37f7e05f34caa325f80094242e763a9b7a7a2b87ac376e26e9bd5a",
+        "5c2afc5f6e795d413c8fd30f9b3d6311cbe5ed17d0ca5b76055d46e0ca5c1136"),
+    63: (
+        "16e83ace8e81ebd88e99603fe822386e43cf673620f81c57e0f531624d6d6da5",
+        "5bf3853421e9e2593931f76a8aa2f75ed588e0521f92cd85075d2038e52a9be2",
+        "38d0ef97bc3b1f72c8c431b8d2eba11ac9cd9aca6dc1ac4103140be2d27830ec",
+        "c3b509571a97b587563398858f8d9edc886a1a03362a614ec65e11f2227f92d0"),
+    65: (
+        "1885e958bea92908feedca4a83fe4e83b8eaa0fb7e23409ddb23b1dc045ffe58",
+        "00ec73ed5ec011e89cbea613bf7a53f4e4b42ecd3589baab06b39263dbf92528",
+        "1910b970d8b56b1b8cddad317b1aedd2c95d492dd2dcb5539c0086bae6a511ee",
+        "0b4acb24d9aec3d486d5ef164636a446bfb7a1d3dbdd2b68588b5954baaa402c"),
+    69: (
+        "f671638953608c6bd94b9111032406d389a3c7229bcb730bfa824a116a6fa967",
+        "b69bc5a12c884044bc545f864e7e31b5aea3511b1842dd3f4a0dac739c999369",
+        "a2a6d37d6d100ed7c2e752293f4b089c139aa3d712796b7be152329fa9e369b7",
+        "dc21a9f4ab7ed21278037e09eca0d1e2b06095af9ca5cefc1a5d2ceb0c5baf6a"),
+    83: (
+        "f57a896d48d428901edee27168fade86b6b59b611375214611b26e19f0484b8d",
+        "993de8c26cf10b5af3f3a3a9122cf258f2e61d7b65051e0839208d30a49b6144",
+        "d7939de456fc89c374663137197b97fec58fc59374e74ee0701c21cc55e28d0d",
+        "0d6e7783950f2f697bf0c5d1acd9f715e61216938e192b07c2a0dff3fe1888fc"),
+    97: (
+        "3370b30147395b6cfa1bb877ac6d6c39e62d4894b34fe3819636b72da5d444f2",
+        "27acb7b09937bf0ed2580c3ca5574674a4e9dd481f539c53c12e2acbf41b8f92",
+        "103237f61217b726500233a7dc7163508a32cd58c89bc509ab35fb49f13cd85f",
+        "ed85aa7622e2e09d49be132ac55edf2d10741483aa3fc9aa51ac881b4b7ff498"),
 }
 # From the central directory of DTU's official Points.zip. The compressed
 # sizes differ on the mirror but the extracted sizes and CRCs must agree.
 PLY_INFO = {24: (139567352, 0x8F697FE8), 37: (139488728, 0x13281295),
-            40: (118039091, 0x839A7246), 106: (96193769, 0x6C7B109D)}
+            40: (118039091, 0x839A7246), 106: (96193769, 0x6C7B109D),
+            55: (88009421, 0x5064C034), 63: (123395000, 0x396F5180),
+            65: (92130944, 0x436CD7B8), 69: (84916598, 0x81BB3185),
+            83: (123033038, 0x9E258903), 97: (126103073, 0x28B75E5E)}
+# Member CRCs in the primary full-resolution depth ZIP, camera 25.
+DEPTH_CRC = {55: 0x547DB678, 63: 0x44637231, 65: 0x6DD1F1C4,
+             69: 0x5C248E7C, 83: 0x996A2F76, 97: 0xB512AAE9}
 ARCHIVES = {
     "points": "https://roboimagedata2.compute.dtu.dk/data/MVS/Points.zip",
     "mirror": "https://www.modelscope.cn/datasets/anlorsp/dtu-sample/resolve/master/dtu-sample.zip",
@@ -161,6 +197,8 @@ def verify_truth(path, scan):
             raise ValueError("point cloud does not match the DTU Points archive")
     elif not re.search(fr"(^|/)scan{scan}/depth_map_0025[.]pfm$", info["entry"].replace(chr(92), "/")):
         raise ValueError("wrong depth scan or camera")
+    elif scan in DEPTH_CRC and crc != DEPTH_CRC[scan]:
+        raise ValueError("depth differs from the reference archive")
     return digest
 
 
@@ -177,7 +215,8 @@ def fetch_truth(root, scans, source):
             if len(entries) != 1:
                 raise ValueError(f"expected one archive member for {suffix}")
             info = entries[0]
-            if ((depth and info.file_size != 7680016) or
+            if ((depth and (info.file_size != 7680016 or
+                            info.CRC != DEPTH_CRC.get(scan, info.CRC))) or
                     (not depth and (info.file_size, info.CRC) != PLY_INFO[scan])):
                 raise ValueError(f"unexpected member metadata: {suffix}")
             dst = folder / (f"scan{scan}_25.pfm" if depth else f"scan{scan}.ply")
@@ -201,7 +240,7 @@ def fetch_truth(root, scans, source):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
-    p.add_argument("--scan", type=int, nargs="+", choices=SCANS, default=SCANS)
+    p.add_argument("--scan", type=int, nargs="+", choices=HASHES, default=SCANS)
     p.add_argument("--action", choices=["check", "inputs", "truth"], default="check")
     p.add_argument("--host", choices=["huggingface.co", "hf-mirror.com", "hf-mirror.net"],
                    default="huggingface.co")
