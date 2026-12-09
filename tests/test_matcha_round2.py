@@ -9,7 +9,7 @@ import numpy as np
 
 def module(name):
     path = Path(__file__).resolve().parents[1] / "experiments" / (name + ".py")
-    spec = importlib.util.spec_from_file_location(name, path)
+    spec = importlib.util.spec_from_file_location("experiments." + name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -18,6 +18,7 @@ def module(name):
 inputs = module("matcha_input")
 charts = module("matcha_charts")
 stage = module("matcha_stage")
+visible = module("matcha_visible")
 
 
 class MetricCharts(unittest.TestCase):
@@ -71,6 +72,22 @@ class MetricCharts(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(RuntimeError,"expected"):
                 stage.artifact_paths("refine", Path(tmp))
+
+    def test_common_rays_and_first_hit_denominators(self):
+        pose = np.eye(4)
+        pose[:3,3] = [-.2,.1,-.05]
+        rays = visible.rays_for_camera(np.eye(3),pose,size=2)
+        np.testing.assert_allclose(rays[1,1], [.2,-.1,.05,1,1,1])
+        a = np.array([[1.,1.006],[np.nan,1.]])
+        b = np.array([[1.,np.nan],[.98,1.]])
+        measured = np.ones_like(a)
+        ref = 1000*measured
+        out = visible.summarize(dict(a=a,b=b),ref,measured,np.ones(a.shape,bool))
+        self.assertEqual(out["a"]["common_pixels"],2)
+        self.assertEqual(out["a"]["common_mae_mm"],0)
+        self.assertEqual(out["a"]["missing_anchor_hits"],1)
+        self.assertEqual(out["a"]["first_hit_beyond_anchor_gt5mm"],1)
+        self.assertEqual(out["b"]["first_hit_before_anchor_gt5mm"],1)
 
 
 if __name__ == "__main__":

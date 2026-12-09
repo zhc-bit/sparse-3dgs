@@ -76,6 +76,10 @@ def adapt(data_path, native_scene, fields, output):
             continue
         file, key = fields[view]
         with np.load(file, allow_pickle=False) as data:
+            if "view_ids" in data and int(data["view_ids"][0]) != view:
+                raise ValueError("Requested chart view differs from the frozen prediction reference")
+            if "K" in data and not np.allclose(data["K"],row["K_depth"],atol=1.e-5):
+                raise ValueError("Frozen prediction intrinsics differ from the native input crop")
             new_pts, new_depths, stats[str(view)] = replace_depth(
                 arrays["pts"][i], arrays["depths"][i], scale, data[key], row,
                 np.array(cameras["cams2world"][i]))
