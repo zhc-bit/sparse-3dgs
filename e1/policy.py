@@ -87,7 +87,7 @@ def plan(data, init, baseline):
     return max(rankings, key=lambda d: rankings[d]['score']), rankings
 
 
-def hidden_patch(points, data, init):
+def hidden_patch(points, data, init, diagnostics=None):
     # Fit a distinct fronto-parallel layer over supported cells only. The mask
     # and returned cell areas describe an XY patch, not an arbitrary mesh HD.
     box = data['hidden_box']
@@ -95,10 +95,15 @@ def hidden_patch(points, data, init):
     pts = np.asarray(points).reshape(-1, 3)
     empty = np.empty((0, 3))
     pts = pts[((pts >= box[0]) & (pts <= box[1])).all(1)]
+    if diagnostics is not None:
+        diagnostics.update(in_box=len(pts), reason="fewer_than_five_in_box")
     if len(pts) < 5:
         return empty
     z = np.median(pts[:, 2])
     pts = pts[np.abs(pts[:, 2] - z) < .045*z]
+    if diagnostics is not None:
+        diagnostics.update(plane_median_m=float(z), inliers=pts.tolist(),
+                           reason="insufficient_planar_support")
     if len(pts) < 5 or np.linalg.matrix_rank(pts[:, :2] - pts[:, :2].mean(0)) < 2:
         return empty
     # Require local neighbourhood support AND convex-hull inclusion.
@@ -108,6 +113,8 @@ def hidden_patch(points, data, init):
     near = np.min(np.linalg.norm((xy[:, None] - pts[None, :, :2])/step, axis=-1), 1)
     uvxy = xy[(near <= 4) & mask.ravel().astype(bool)]
     layer = np.c_[uvxy, np.full(len(uvxy), np.median(pts[:, 2]))]
+    if diagnostics is not None:
+        diagnostics.update(before_layer_guard=layer.tolist(), rejected_by_view=[])
     # All three input views must have a known nearer surface in the current
     # chart. This finite z-buffer guard is not a global visibility certificate.
     depth = init['depth']
@@ -119,11 +126,16 @@ def hidden_patch(points, data, init):
         u, v = np.rint(pix[inside]).astype(int).T
         keep = (z > 0) & ~inside
         keep[inside] = raster(fg, K, E)[v, u] < z[inside] * .98
+        if diagnostics is not None:
+            diagnostics["rejected_by_view"].append(layer[~keep].tolist())
         layer = layer[keep]
+    if diagnostics is not None:
+        diagnostics.update(reason="accepted" if len(layer) else "all_cells_rejected",
+                           accepted=len(layer), cell_area_m2=float(step.prod()))
     return layer
 
 
-def update(data, init, read):
+def update(data, init, read, *, hidden_diagnostics=None):
     depth = init['depth'].copy()
     weak = data['weak'] & np.isfinite(depth)
     base_z = float(np.median(depth[weak]))
@@ -150,7 +162,7 @@ def update(data, init, read):
                         reason = 'protected_ray_conflict'
             else:
                 reason = 'ambiguous_or_outside_candidates'
-        layer = hidden_patch(read['hidden_xyz'], data, init)
+        layer = hidden_patch(read['hidden_xyz'], data, init, diagnostics=hidden_diagnostics)
     if not np.array_equal(depth[~weak], init['depth'][~weak], equal_nan=True):
         raise RuntimeError('protected surface changed')
     surfels = make_surfels(data['images'][0], data['K'][0], depth, data['labels'])

@@ -121,9 +121,12 @@ def _camera(K, xyz, uv, check, shape):
         return reject("pnp_error")
 
 
-def _triangulate(K, poses, points, seed, noise):
+def _triangulate(K, poses, points, seed, noise, trace=None):
     """Constrain all frames to a single depth on the seed camera's ray."""
     use = np.isfinite(points).all(1) & np.isfinite(poses).all((1, 2))
+    if trace is not None:
+        trace.update(seed=int(seed), tracked=np.flatnonzero(np.isfinite(points).all(1)).tolist(),
+                     effective=np.flatnonzero(use).tolist(), reason="insufficient_frames")
     if use.sum() < 4 or not use[seed]:
         return None
     rot, trans = poses[seed, :3, :3], poses[seed, :3, 3]
@@ -135,10 +138,22 @@ def _triangulate(K, poses, points, seed, noise):
     A = a[:, :2] - observed * a[:, 2:]
     B = observed * b[:, 2:] - b[:, :2]
     denom = (A*A).sum()
+    if trace is not None:
+        observed_poses = poses[use]
+        centers = -(observed_poses[:, :3, :3].transpose(0, 2, 1)
+                    @ observed_poses[:, :3, 3, None])[..., 0]
+        bearings = np.linalg.solve(K, np.column_stack((observed, np.ones(len(observed)))).T).T
+        bearings = (observed_poses[:, :3, :3].transpose(0, 2, 1) @ bearings[..., None])[..., 0]
+        bearings /= np.linalg.norm(bearings, axis=1, keepdims=True)
+        trace.update(baseline_m=float(np.linalg.norm(centers-origin, axis=1).max()),
+                     angle_deg=float(np.degrees(np.arccos(np.clip(bearings @ (ray/np.linalg.norm(ray)), -1., 1.))).max()),
+                     reason="degenerate_rays")
     if denom < 1e-10 or np.min(a[:, 2]) <= 0:
         return None
     z = (A*B).sum() / denom
     ph = z*a + b
+    if trace is not None:
+        trace.update(fit_depth_m=float(z), reason="cheirality")
     if z <= 0 or (ph[:, 2] <= 0).any():
         return None
     projection = ph[:, :2] / ph[:, 2:]
@@ -147,12 +162,18 @@ def _triangulate(K, poses, points, seed, noise):
     err = np.linalg.norm(projection - observed, axis=1)
     rms = np.sqrt(np.mean(err**2))
     required = max(2.0, 2.5*float(np.median(noise[use])), 3*rms)
+    if trace is not None:
+        trace.update(rms_px=float(rms), p90_px=float(np.percentile(err, 90)),
+                     max_parallax_px=float(parallax.max()), required_px=float(required),
+                     reason="parallax" if np.sum(parallax >= required) < 2 else "reprojection")
     if np.sum(parallax >= required) < 2 or rms > 1.3 or np.percentile(err, 90) > 2.0:
         return None
+    if trace is not None:
+        trace["reason"] = "ok"
     return origin + ray*z, float(rms)
 
 
-def _discover(gray, K, poses, noise, box, reference_depth):
+def _discover(gray, K, poses, noise, box, reference_depth, traces=None, tracker=_tracks):
     corners = np.array(list(product(*box.T)))
     found = {}
     diag = dict(seeds=0, in_box=0, visible_rejected=0, behind_foreground=0)
@@ -173,15 +194,22 @@ def _discover(gray, K, poses, noise, box, reference_depth):
             continue
         pts = pts.reshape(-1, 2)
         diag["seeds"] += len(pts)
-        tracks = _tracks(gray, seed, pts)
+        tracks = tracker(gray, seed, pts)
         for j, p in enumerate(pts):
-            fit = _triangulate(K, poses, tracks[:, j], seed, noise)
+            trace = {"kind": "hidden", "uv": p.tolist()} if traces is not None else None
+            if trace is not None:
+                traces.append(trace)
+            fit = _triangulate(K, poses, tracks[:, j], seed, noise, trace)
             if fit is None:
                 continue
             X, rms = fit
+            if trace is not None:
+                trace.update(xyz=X.tolist(), discovery="outside_box")
             if (X < box[0]).any() or (X > box[1]).any():
                 continue
             diag["in_box"] += 1
+            if trace is not None:
+                trace["discovery"] = "reference_visible_or_unsupported"
             q = (K @ X)[:2] / X[2]
             if _inside(q[None], gray[0].shape, 0)[0]:
                 if not _inside(q[None], gray[0].shape)[0]:
@@ -199,13 +227,16 @@ def _discover(gray, K, poses, noise, box, reference_depth):
                     diag["visible_rejected"] += 1
                     continue
             cell = tuple(np.floor(q/4).astype(int))
+            if trace is not None:
+                trace.update(discovery="passed", cell=np.asarray(cell).tolist())
             if cell not in found or rms < found[cell][2]:
                 found[cell] = X, q, rms
     return list(found.values()), diag
 
 
 def read_video(reference, frames, K, anchor_xyz, anchor_uv, target_uv,
-               hidden_box, *, reference_depth=None):
+               hidden_box, *, reference_depth=None, verified_camera=None, trace_tracks=False,
+               target_tracker=_tracks):
     """Return tracked weak points, newly visible candidates and recovered w2c.
 
     A missing pose has 16 NaN entries. Empty points denote abstention. K and
@@ -239,28 +270,51 @@ def read_video(reference, frames, K, anchor_xyz, anchor_uv, target_uv,
     order = rng.permutation(np.sort(unique))[:384]
     X, uv = X[order], uv[order]
     check = np.arange(len(X)) % 3 == 0
-    tracked = _tracks(gray, 0, uv)
     poses = np.full((len(gray), 4, 4), np.nan)
     poses[0] = np.eye(4)
     noise = np.zeros(len(gray))
     diagnostics = dict(frame_checks=[], anchors=len(X), targets=len(targets))
+    if verified_camera is None:
+        tracked = _tracks(gray, 0, uv)
+    else:
+        recovered, checks = verified_camera
+        if np.shape(recovered) != (len(clip), 4, 4) or len(checks) != len(clip):
+            raise ValueError("Invalid independently verified camera stream")
     for j in range(1, len(gray)):
-        pose, info = _camera(K, X, tracked[j], check, gray[0].shape)
+        if verified_camera is None:
+            pose, info = _camera(K, X, tracked[j], check, gray[0].shape)
+        else:
+            info = checks[j-1]
+            matrix = recovered[j-1]
+            if info["reason"] == "ok":
+                if not np.isfinite(matrix).all() or not np.isfinite(info["held_p90_px"]):
+                    raise ValueError("Invalid accepted camera")
+                pose = matrix
+            else:
+                if not np.isnan(matrix).all():
+                    raise ValueError("Rejected camera must be missing")
+                pose = None
         diagnostics["frame_checks"].append(info)
         if pose is not None:
             poses[j] = pose
             noise[j] = info["held_p90_px"]
     diagnostics["valid_poses"] = int(np.isfinite(poses[1:, 0, 0]).sum())
     weak, hidden = [], []
+    traces = [] if trace_tracks else None
+    if trace_tracks:
+        diagnostics["target_tracks"] = traces
     if diagnostics["valid_poses"] >= 3:
-        tracks = _tracks(gray, 0, targets)
+        tracks = target_tracker(gray, 0, targets)
         for j, p in enumerate(targets):
-            fit = _triangulate(K, poses, tracks[:, j], 0, noise)
+            trace = {"kind": "weak", "uv": p.tolist()} if trace_tracks else None
+            if trace_tracks:
+                traces.append(trace)
+            fit = _triangulate(K, poses, tracks[:, j], 0, noise, trace)
             if fit is not None:
                 weak.append((fit[0], p, fit[1]))
         if hidden_box is not None:
             hidden, diagnostics["discovery"] = _discover(
-                gray, K, poses, noise, hidden_box, reference_depth)
+                gray, K, poses, noise, hidden_box, reference_depth, traces, target_tracker)
     diagnostics.update(weak_points=len(weak), hidden_proposals=len(hidden))
     out = dict(poses=poses[1:], diagnostics=diagnostics)
     for kind, rows in (("weak", weak), ("hidden", hidden)):
