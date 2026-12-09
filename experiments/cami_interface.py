@@ -380,7 +380,7 @@ def main():
                     clip.mkdir()
                 route=trajectory(motion)
                 if not receipt.exists():
-                    event(base,"generation_start",folder=clip.name)
+                    event(base,"generation_start",attempt_directory=clip.name)
                     if args.entry=="official":
                         if native is None:
                             native=ctx.enter_context(official_runtime(args.repo,args.checkpoint,group))

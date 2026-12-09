@@ -8,6 +8,9 @@ import numpy as np
 from e1.io import load_npz, read_json, sha, write_json
 from . import dtu, real, round2_depth, stability
 
+# This revision wrote identical depth arrays before failing to log their path.
+PRE_LOG_FIX = "293c582fa732d9f8f9ae1caa21b292ef524de5eef82e2b8e419fe42278303413"
+
 
 def source_link(path, source):
     resolved = source.resolve(strict=True)
@@ -75,7 +78,10 @@ def predict(root, scan, ref):
             manifest = folder / "protocol.json"
             if manifest.exists():
                 old = read_json(manifest)
-                if old != {**protocol, "input_sha256":list(dtu.HASHES[scan])}:
+                expected = {**protocol, "input_sha256":list(dtu.HASHES[scan])}
+                if old.get("reference_adapter")==PRE_LOG_FIX:
+                    expected["reference_adapter"]=PRE_LOG_FIX
+                if old != expected:
                     raise ValueError("Changed estimator protocol; use a separate run")
             else:
                 write_json(manifest, protocol)
@@ -90,7 +96,7 @@ def predict(root, scan, ref):
         path = seal_reference(folder, frozen, spec, order, scan)
         note = read_json(folder / f"camera{ref}.json")
         round2_depth.event(folder / "events.jsonl", stage="export_metric_chart", reference=ref,
-                           sha256=note["sha256"], path=str(path))
+                           sha256=note["sha256"], artifact_path=str(path), exporter_sha256=sha(__file__))
 
 
 def main():

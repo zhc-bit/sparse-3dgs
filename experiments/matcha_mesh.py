@@ -13,7 +13,7 @@ import zipfile
 import numpy as np
 
 from e1.io import read_json, sha, write_json
-from experiments.dtu import RangeReader, hashes
+from experiments.dtu import RangeReader, fetch_truth, hashes
 
 
 SERVER = "https://roboimagedata2.compute.dtu.dk/data/MVS/"
@@ -130,6 +130,9 @@ def main():
     f = s.add_parser("fetch")
     f.add_argument("--dataset",type=Path,required=True)
     f.add_argument("--scans",type=int,nargs="+",required=True)
+    f=s.add_parser("pfm")
+    f.add_argument("--root",type=Path,required=True)
+    f.add_argument("--scan",type=int,required=True)
     e = s.add_parser("chart")
     for name in ("repo","scene","out"):
         e.add_argument("--"+name,type=Path,required=True)
@@ -141,6 +144,8 @@ def main():
     a = p.parse_args()
     if a.action == "fetch":
         fetch(a.dataset, a.scans)
+    elif a.action == "pfm":
+        fetch_truth(a.root,[a.scan],"depth")
     elif a.action == "chart":
         export_chart(a.repo, a.scene, a.out)
     else:
