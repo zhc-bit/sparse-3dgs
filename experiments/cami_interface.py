@@ -19,6 +19,7 @@ from PIL import Image
 from e1 import cami, controlled, initialize, policy
 from e1.io import load_npz, read_json, sha, write_json
 from . import pose_probe, real
+from .dtu import HASHES
 from .replay_geometry import camera_stream, event
 
 
@@ -29,6 +30,14 @@ PINNED = {
 }
 SUFFIX = " dramatic camera movement, high quality, cinematic shot, photorealistic, detailed fur, smooth motion"
 ENTRIES = ("official", "adapter", "adapter-caption")
+# Frozen E2 validation/test scenes are deliberately absent from the development controls.
+DEVELOPMENT_REFERENCES = ("scan24", "scan37", "scan40", "scan106")
+
+
+def development_scan(reference):
+    if reference not in DEVELOPMENT_REFERENCES:
+        raise ValueError(f"Undeclared development reference: {reference}")
+    return int(reference.removeprefix("scan"))
 
 
 def verify_demo(repo):
@@ -77,7 +86,7 @@ def raw_reference(folder):
     scene=dict(images=np.stack(images),K=np.stack(intrinsics),w2c=np.stack(poses),weak=np.zeros((256,256),bool))
     init=initialize._anchors(scene["K"],scene["w2c"],np.asarray(matches).reshape(-1,5),np.ones((256,256),int))
     # This fallback uses measured SIFT anchors only for the pose diagnostic. The
-    # independent scan24 readout should use the same anchor source across frontends.
+    # Each scene must use the same anchor source across frontends.
     source=dict(method="mutual_SIFT_ratio_0.75",inputs={f.name:sha(f) for f in files},
                 matches=len(matches),anchors=len(init["anchor_xyz"]))
     return scene,init,source
@@ -88,13 +97,18 @@ def reference(args):
         scene=controlled.observations(dict(seed=23,turns=0,weak_z=1.90,has_card=True))
         init=initialize.initialize(**{k:scene[k] for k in ("images","K","w2c","matches","mono","labels")})
         return scene,init,"controlled-seed23-turn0"
+    scan=development_scan(args.reference)
     if args.raw_scan:
+        files=[args.raw_scan/"cameras.npz",*(args.raw_scan/f"image/{i:06d}.png" for i in (22,25,28))]
+        if tuple(sha(f) for f in files)!=HASHES[scan]:
+            raise ValueError("Raw scan does not match the registered development scene")
         return raw_reference(args.raw_scan)
-    folder=args.features or (args.assets/"runs/dtu_e1/scan24")
+    folder=args.features or (args.assets/"runs/dtu_e1"/args.reference)
     data=folder/"features.npz"
     rec=read_json(folder/"features.json")
-    if rec.get("stage")!="complete" or rec["ids"]!=[25,22,28] or int(rec["scan"])!=24 or rec["sha256"]!=sha(data):
-        raise ValueError("Expected frozen DTU scan24 calibrated features, cameras [25,22,28]")
+    if (rec.get("stage")!="complete" or rec["ids"]!=[25,22,28] or int(rec["scan"])!=scan
+            or tuple(rec.get("inputs",()))!=HASHES[scan] or rec["sha256"]!=sha(data)):
+        raise ValueError(f"Expected frozen calibrated features and original input hashes for {args.reference}")
     scene=load_npz(data)
     scene["weak"]=np.zeros((256,256),bool)
     init=initialize._anchors(scene["K"],scene["w2c"],scene["matches"],np.ones((256,256),int))
@@ -330,11 +344,11 @@ def main():
     p.add_argument("--repo",type=Path)
     p.add_argument("--checkpoint",type=Path)
     inputs=p.add_mutually_exclusive_group()
-    inputs.add_argument("--features",type=Path,help="Folder holding frozen scan24 features.npz and .json")
-    inputs.add_argument("--raw-scan",type=Path,help="Calibrated scan24 cameras.npz and image/; use measured SIFT anchors")
+    inputs.add_argument("--features",type=Path,help="Selected development scene features.npz and .json")
+    inputs.add_argument("--raw-scan",type=Path,help="Selected calibrated development scan; use measured SIFT anchors")
     p.add_argument("--stage",choices=("generate","inputs","compare"),default="generate")
     p.add_argument("--entry",choices=ENTRIES)
-    p.add_argument("--reference",choices=("controlled","scan24"),required=True)
+    p.add_argument("--reference",choices=("controlled",*DEVELOPMENT_REFERENCES),required=True)
     p.add_argument("--motions",nargs="+",choices=("stationary","positive","negative"),default=["stationary","positive","negative"])
     p.add_argument("--seed",type=int,default=23)
     args=p.parse_args()
