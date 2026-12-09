@@ -93,8 +93,11 @@ def fetch(args):
                 info=selected_info(archive,scan,cid)
                 dst=folder/f"depth_map_{cid:04d}.pfm"
                 record=acquire(archive,info,dst,args.assets/"data/audit"/f"{name}_{cid}.pfm")
-                if cid in views and views[cid]["sha256"]!=record["sha256"]:
-                    raise ValueError("Changed verified PFM")
+                if cid in views:
+                    previous=views[cid]
+                    if any(previous[key]!=record[key] for key in ("sha256","bytes","crc32","entry")):
+                        raise ValueError("Changed verified PFM")
+                    record["source"]=previous["source"]
                 views[cid]=dict(camera=cid,pfm=dst.name,**record)
                 atomic_json(manifest,dict(scan=scan,cameras_sha256=HASHES[scan][0],
                     archive=ARCHIVES["depth"],zip_directory_sha256=signature,
