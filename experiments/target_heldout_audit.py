@@ -9,11 +9,12 @@ from types import SimpleNamespace
 import numpy as np
 
 from e1.io import load_npz,read_json,sha
+from e1.prepare import _calibration,_read,_resize,_roi
 from . import heldout_surface_audit as audit, verified_visibility
-from .dtu import SCANS
-from .heldout_surface_truth import HELD,atomic_json
+from .dtu import HASHES,SCANS,VIEWS
+from .heldout_surface_truth import HELD,INPUTS,atomic_json
 from .interface_geometry import digest
-from .replay_geometry import surface_audit
+from .replay_geometry import compare_arrays,surface_audit
 
 
 def authenticated(folder,names=None):
@@ -28,24 +29,66 @@ def authenticated(folder,names=None):
     return sha(receipt),read_json(folder/"manifest.json"),files
 
 
-def scene_snapshot(roots,rel,manifest):
+def original_inputs(assets,scene):
+    folder=assets/"data"/scene
+    files=[folder/"cameras.npz",*(folder/"image"/f"{i:06d}.png" for i in VIEWS)]
+    fingerprints=[sha(p) for p in files]
+    if tuple(fingerprints)!=tuple(HASHES[int(scene[4:])]):
+        raise ValueError("Original three-view camera archive or RGB hash differs from pinned DTU data")
+    reference=_read(folder/"image"/"000025.png",3)
+    roi,transform=_roi(dict(size=[1600,1200]),reference.shape)
+    K=[];poses=[]
+    with np.load(files[0],allow_pickle=False) as cameras:
+        for i in INPUTS:
+            k,e,_,_=_calibration(dict(camera_id=i),cameras)
+            e[:3,3]*=.001
+            K.append(transform@k);poses.append(e)
+    return dict(K=np.stack(K),w2c=np.stack(poses)@np.linalg.inv(poses[0]),
+                ref_rgb=digest(_resize(reference,roi)),camera_archive_sha256=fingerprints[0],
+                input_rgb_sha256={str(i):v for i,v in zip(VIEWS,fingerprints[1:])})
+
+
+def scene_snapshot(roots,rel,manifest,original,chain,chain_row):
     for root in roots:
         folder=root/rel
         receipt=folder/"geometry-complete.json"
         if receipt.is_file() and sha(receipt)==manifest["source_receipt"]:
-            _,m,files=authenticated(folder,["manifest.json","initial-and-targets.npz","tracks.npz"])
+            _,m,files=authenticated(folder,["manifest.json","initial-and-targets.npz","diagnostics.json","tracks.npz","prediction.npz"])
             if ("/".join(("interface",m["reference"],m["entry"],f"seed{m['seed']}",m["motion"],m["reader"]))!=manifest["unit"]
                     or m["frames"]!=manifest["frames"]):
                 raise ValueError("Parent pose unit or RGB does not match target unit")
             snap=load_npz(folder/"initial-and-targets.npz")
-            for old,new in (("hidden_box","hidden"),("K","K"),("w2c","input_w2c"),("weak","weak"),
-                            ("anchor_xyz","anchor_xyz"),("depth","depth")):
+            for old,new in (("hidden_box","hidden"),("weak","weak"),("depth","depth"),("target_uv","target")):
                 if digest(snap[old])!=manifest[new]:
                     raise ValueError("Frozen target and parent inputs differ: "+old)
+            optional=(("K","K"),("w2c","input_w2c"),("anchor_xyz","anchor_xyz"),("anchor_uv","anchor_uv"))
+            if any(new in manifest and digest(snap[old])!=manifest[new] for old,new in optional):
+                raise ValueError("Extended target manifest does not match authenticated parent arrays")
+            if (snap["K"].shape!=(3,3,3) or snap["w2c"].shape!=(3,4,4)
+                    or not np.allclose(snap["K"],original["K"],rtol=1e-6,atol=.005)
+                    or not np.allclose(snap["w2c"],original["w2c"],rtol=1e-6,atol=1e-5)
+                    or manifest["ref_rgb"]!=original["ref_rgb"]):
+                raise ValueError("Original DTU three-view calibration or reference RGB differs from frozen inputs")
+            pose_checks=read_json(folder/"diagnostics.json")["readout"]["frame_checks"]
+            if hashlib.sha256(json.dumps(pose_checks,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()!=manifest["pose_checks"]:
+                raise ValueError("Frozen per-frame pose checks differ from parent")
             with np.load(folder/"tracks.npz",allow_pickle=False) as t:
                 if digest(t["poses"])!=manifest["poses"]:
                     raise ValueError("Supplied parent has different camera estimates")
-            return snap,files
+            # Older target_replay checked these arrays before writing but did not save baseline_check.
+            for name in ("prediction.npz","tracks.npz"):
+                issue=compare_arrays(load_npz(chain/name),load_npz(folder/name))
+                if issue:
+                    raise ValueError(f"Chain differs from authenticated parent: {name} {issue}")
+            if "baseline_check" in chain_row:
+                ref=chain_row["baseline_check"]
+                if ref["parent_receipt"]!=manifest["source_receipt"] or not ref["prediction_equal"] or not ref["tracks_equal"]:
+                    raise ValueError("Chain baseline record disagrees with its parent")
+            provenance=dict(camera_ids=list(INPUTS),camera_archive_sha256=original["camera_archive_sha256"],
+                input_rgb_sha256=original["input_rgb_sha256"],parent_array_sha256={new:digest(snap[old]) for old,new in optional},
+                target_manifest_array_hashes_present=[new for _,new in optional if new in manifest],
+                baseline_record_present="baseline_check" in chain_row,chain_tracks_and_prediction_rechecked=True)
+            return snap,files,provenance
     raise ValueError(f"No parent pose receipt matching target {rel}")
 
 
@@ -99,7 +142,7 @@ def main():
     if not groups:
         p.error("No generated development target-reader receipts found below an interface/ subdirectory")
     version=hashlib.sha256((sha(__file__)+sha(audit.__file__)+sha(verified_visibility.__file__)).encode()).hexdigest()
-    views_cache={};summary=[];missing_readers={}
+    views_cache={};summary=[];missing_readers={};inputs_cache={}
     for rel,units in sorted(groups.items()):
         scene=rel.parts[0]; truth=a.truth_root/scene/"truth.json"; truth_sha=sha(truth)
         missing_readers[rel.as_posix()]=[x for x in ("chain","direct","learned","refined") if x not in units]
@@ -116,13 +159,12 @@ def main():
             if fixed_sha!=row["fixed"]:
                 raise ValueError("Target frozen configuration differs from geometry record")
             if mode=="chain":
-                snap,parent_files=scene_snapshot(a.pose_root,rel,m)
-                ref=row["baseline_check"]
-                if ref["parent_receipt"]!=m["source_receipt"] or not ref["prediction_equal"] or not ref["tracks_equal"]:
-                    raise ValueError("Chain has not reproduced the original pose reader")
+                if scene not in inputs_cache:
+                    inputs_cache[scene]=original_inputs(a.assets,scene)
+                snap,parent_files,provenance=scene_snapshot(a.pose_root,rel,m,inputs_cache[scene],folder,row)
             elif row["fixed"]!=baseline["fixed"] or row["seed_sets"]!=baseline["seeds"]:
                 raise ValueError("Different seeds or frozen poses in paired target comparison")
-            key=(scene,m["K"],m["input_w2c"],truth_sha)
+            key=(scene,provenance["parent_array_sha256"]["K"],provenance["parent_array_sha256"]["input_w2c"],truth_sha)
             if key not in views_cache:
                 cfg=SimpleNamespace(assets=a.assets,raw_scan=None,truth=truth,reference=scene,reference_pfm=None)
                 views,held=verified_visibility.depth_views(cfg,snap)
@@ -147,7 +189,7 @@ def main():
                 raise ValueError("Frozen receipt, prediction, or PFM manifest changed while scoring")
             data=dict(unit=m["unit"],target_reader=mode,pose_reader=rel.name,frame_sha256=m["frames"],
                 pose_sha256=m["poses"],source_receipt=m["source_receipt"],target_receipt_sha256=h,
-                chain_receipt_sha256=baseline["freeze"],parent_files=parent_files,source_files=files,
+                chain_receipt_sha256=baseline["freeze"],parent_files=parent_files,source_files=files,input_verification=provenance,
                 truth_manifest_sha256=truth_sha,truth_manifest=str(truth.resolve()),registration=alignment,
                 code_sha256=version,valid_poses=row["valid_poses"],hidden_proposals=row["hidden_proposals"],
                 submitted=len(points),by_camera=stats["by_camera"],by_cell=stats["by_cell"],
