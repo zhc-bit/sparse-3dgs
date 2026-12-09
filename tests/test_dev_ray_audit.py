@@ -10,6 +10,26 @@ from e1.io import read_json, sha, write_json
 from experiments import dev_ray_audit as audit
 
 
+def raw_calibration(root, K, E):
+    # Build original millimetre world projections from an off-origin rotated reference.
+    angle = .21
+    ref = np.eye(4)
+    ref[:3,:3] = [[np.cos(angle),0,np.sin(angle)], [0,1,0], [-np.sin(angle),0,np.cos(angle)]]
+    ref[:3,3] = [.08,-.04,.12]
+    A = np.eye(3)
+    A[0,0] = A[1,1] = 256/1200
+    A[:2,2] = [(0.5-200)*256/1200-.5, .5*256/1200-.5]
+    cameras = {}
+    for i, camera in enumerate(audit.IDS):
+        absolute = E[i] @ ref
+        absolute[:3,3] *= 1000
+        cameras[f"world_mat_{camera}"] = np.linalg.solve(A,K[i]) @ absolute[:3]
+    path = root/"data/scan24/cameras.npz"
+    path.parent.mkdir(parents=True)
+    np.savez(path,**cameras)
+    return [sha(path),"fixture22","fixture25","fixture28"]
+
+
 class TestRayAudit(unittest.TestCase):
     def setUp(self):
         self.shape = (32, 32)
@@ -92,6 +112,34 @@ class TestRayAudit(unittest.TestCase):
             self.assertAlmostEqual(first[0][y,x],1/(mono[y,x]+.05*np.sin(x)),places=8)
         self.assertTrue(np.any(first[0] != first[1]))
 
+    def test_calibration_proof_requires_all_three_cameras_and_raw_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            K = np.repeat(self.K[None], 3, axis=0)
+            E = np.repeat(np.eye(4)[None], 3, axis=0)
+            E[1:,0,3] = [.08,-.08]
+            inputs = raw_calibration(root,K,E)
+            data = dict(K=K, w2c=E, images=np.zeros((3,256,256,3),np.uint8))
+            meta = dict(inputs=inputs, roundtrip_px=[0,0,0], camera_unit_m=.001)
+            with patch.dict(audit.dtu.HASHES,{24:tuple(inputs)}):
+                info = audit.verified_geometry(root,24,meta,data)
+                self.assertEqual(info["schema"],"verified_legacy_missing_crop")
+                self.assertEqual(info["crop"],[200,0,1200])
+                self.assertEqual(audit.verified_geometry(root,24,dict(meta,crop=None),data)["schema"],"crop_field")
+                with self.assertRaisesRegex(ValueError,"central"):
+                    audit.verified_geometry(root,24,dict(meta,crop=[200,0,1190]),data)
+                for key, i, delta in (("K",(1,0,2),.5), ("w2c",(2,0,3),.001)):
+                    changed = data[key].copy()
+                    changed[i] += delta
+                    with self.assertRaisesRegex(ValueError,"Camera"):
+                        audit.verified_geometry(root,24,meta,dict(data,**{key:changed}))
+                with self.assertRaisesRegex(ValueError,"round-trip"):
+                    audit.verified_geometry(root,24,dict(meta,roundtrip_px=[0,.01,0]),data)
+                with (root/"data/scan24/cameras.npz").open("ab") as f:
+                    f.write(b"different")
+                with self.assertRaisesRegex(ValueError,"digests"):
+                    audit.verified_geometry(root,24,meta,data)
+
     def test_end_to_end_fixture(self):
         import torch
         torch.set_num_threads(1)
@@ -110,17 +158,18 @@ class TestRayAudit(unittest.TestCase):
                 for y in range(8+t,240,16):
                     for x in range(20+t,220,18):
                         rows.append([s,x,y,x+100*E[s,0,3]*(mono[y,x]+.20*np.sin(x/11)),y])
-            audit.real.save(src/"features.npz", mono=mono, K=K, w2c=E, matches=np.array(rows))
-            mock_inputs = ["synthetic"]*4
-            write_json(src/"features.json",dict(stage="complete",ids=[25,22,28],scan=24,crop=None,
-                       camera_unit_m=.001,inputs=mock_inputs,sha256=sha(src/"features.npz")))
+            audit.real.save(src/"features.npz", mono=mono, K=K, w2c=E, matches=np.array(rows),
+                            images=np.zeros((3,256,256,3),np.uint8))
+            mock_inputs = raw_calibration(root,K,E)
+            write_json(src/"features.json",dict(stage="complete",ids=[25,22,28],scan=24,
+                       camera_unit_m=.001,inputs=mock_inputs,roundtrip_px=[0,0,0],sha256=sha(src/"features.npz")))
             def cli(stage,*args):
                 audit.main([stage,"--root",str(root),"--out",str(out),*args])
             with patch.dict(audit.dtu.HASHES,{24:tuple(mock_inputs)}):
                 cli("freeze")
                 cli("predict","--scan","24","--train","22","--device","cpu")
             folder=out/"scan24/fit22"
-            self.assertTrue((folder/"frozen.json").is_file())
+            self.assertEqual(read_json(folder/"frozen.json")["calibration"]["schema"],"verified_legacy_missing_crop")
             with self.assertRaises(FileNotFoundError):
                 cli("score","--scan","24","--train","22")
             self.assertTrue((folder/"failure.json").is_file())

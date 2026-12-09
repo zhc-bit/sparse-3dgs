@@ -21,6 +21,9 @@ FOLDS = {22: 28, 28: 22}
 def protocol():
     return dict(scans=list(SCANS), ids=list(IDS), cell=CELL, min_distinct_support=SUPPORT,
                 tolerance_px=TOL_PX, min_separation_px=2*TOL_PX,
+                calibration=dict(raw_wh=[1600, 1200], crop=[200, 0, 1200], output_wh=[256, 256],
+                                 raw_input_revision=dtu.REVISION, K_atol_px=1e-4, E_atol=1e-7,
+                                 roundtrip_atol_px=1e-6, prepare_sha=sha(Path(io.__file__).with_name("prepare.py"))),
                 score="all positive finite reference PFM pixels, scene macro",
                 gate="exclude all raw match centres; all separable votes must support joint",
                 transfer="same 8x8 reference cell; no transfers across cells",
@@ -142,21 +145,70 @@ def validate(base, prop, K0, Kb, Eb, train, verifier):
     return arrays, counts
 
 
+def verified_geometry(root, scan, meta, data):
+    from e1.prepare import _calibration, _reprojection, _roi
+
+    if meta.get("crop") is not None:
+        raise ValueError("Expected the central full-size chart")
+    raw = root / f"data/scan{scan}"
+    cam_path = raw / "cameras.npz"
+    camera_sha = sha(cam_path)
+    if camera_sha != dtu.HASHES[scan][0] or tuple(meta["inputs"]) != dtu.HASHES[scan]:
+        raise ValueError("Frozen raw calibration or input image digests differ")
+    cal = protocol()["calibration"]
+    images, K, E = (data[k] for k in ("images", "K", "w2c"))
+    if (images.shape != (3, 256, 256, 3) or images.dtype != np.uint8
+            or K.shape != (3, 3, 3) or E.shape != (3, 4, 4)):
+        raise ValueError("Wrong shape or dtype for archived charts or cameras")
+    old_errors = np.asarray(meta["roundtrip_px"], dtype=float)
+    if old_errors.shape != (3,) or not np.isfinite(old_errors).all() or (old_errors < 0).any():
+        raise ValueError("Invalid recorded camera round-trip errors")
+    rows = []
+    with np.load(cam_path, allow_pickle=False) as cams:
+        for i, camera in enumerate(IDS):
+            view = dict(camera_id=camera, size=cal["raw_wh"])
+            roi, A = _roi(view, tuple(reversed(cal["raw_wh"])))
+            if roi != cal["crop"]:
+                raise ValueError("Original crop convention changed")
+            kin, external, P, _ = _calibration(view, cams)
+            external[:3, 3] *= meta["camera_unit_m"]
+            if i == 0:
+                reference = external.copy()
+            expected_E = external @ np.linalg.inv(reference)
+            expected_K = A @ kin
+            if not np.allclose(K[i], expected_K, rtol=0, atol=cal["K_atol_px"]):
+                raise ValueError(f"Camera {camera}: archived K differs from central 256-square crop")
+            if not np.allclose(E[i], expected_E, rtol=0, atol=cal["E_atol"]):
+                raise ValueError(f"Camera {camera}: archived w2c differs from metric camera-25 frame")
+            err = _reprojection(P, A, expected_K, reference, expected_E, meta["camera_unit_m"])
+            if not np.isclose(err, old_errors[i], rtol=0, atol=cal["roundtrip_atol_px"]):
+                raise ValueError(f"Camera {camera}: archived round-trip differs from calibrated projection")
+            rows.append(dict(camera=camera, K=expected_K.tolist(), w2c=expected_E.tolist(),
+                             max_K_error_px=float(np.max(abs(K[i]-expected_K))),
+                             max_E_error=float(np.max(abs(E[i]-expected_E))),
+                             roundtrip_px=err, archived_roundtrip_px=float(old_errors[i])))
+    return dict(schema="crop_field" if "crop" in meta else "verified_legacy_missing_crop",
+                camera_sha=camera_sha, input_sha=meta["inputs"], producer=meta.get("script"),
+                crop=roi, crop_transform=A.tolist(), views=rows)
+
+
 def predict(root, out, scan, train_id, device):
     start = perf_counter()
     src = root / f"runs/dtu_e1/scan{scan}"
     path = src / "features.npz"
-    meta = read_json(src / "features.json")
+    note = src / "features.json"
+    meta = read_json(note)
     if (meta["stage"] != "complete" or tuple(meta["ids"]) != IDS or int(meta["scan"]) != scan
-            or meta["crop"] is not None or meta["camera_unit_m"] != .001
+            or meta["camera_unit_m"] != .001
             or tuple(meta["inputs"]) != dtu.HASHES[scan] or meta["sha256"] != sha(path)):
         raise ValueError("Feature identity or camera convention mismatch")
     folder = out / f"scan{scan}/fit{train_id}"
     identity = dict(protocol=check(out), scan=scan, train=train_id, verifier=FOLDS[train_id],
-                    source=meta["sha256"], device=device)
+                    source=meta["sha256"], source_receipt=sha(note), device=device)
+    d = load_npz(path)
+    geometry = verified_geometry(root, scan, meta, d)
     if sealed(folder, identity):
         return
-    d = load_npz(path)
     m, K, E, mono = (d[k] for k in ("matches", "K", "w2c", "mono"))
     if (mono.shape != (256, 256) or not np.allclose(E[0], np.eye(4), atol=1e-7)
             or m.ndim != 2 or m.shape[1] != 5 or not np.isin(m[:, 0], [1, 2]).all()):
@@ -169,7 +221,7 @@ def predict(root, out, scan, train_id, device):
     write_json(folder / "frozen.json", dict(identity=identity, sha=sha(folder / "prediction.npz"),
                counts=dict(anchors=num, **counts), train_rows_sha=digest(train),
                verify_rows_sha=digest(verifier), base_sha=digest(base), prop_sha=digest(prop),
-               predict_seconds=perf_counter()-start))
+               calibration=geometry, predict_seconds=perf_counter()-start))
 
 
 def sealed(folder, identity):
