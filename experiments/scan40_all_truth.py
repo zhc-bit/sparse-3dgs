@@ -40,9 +40,11 @@ def fetch(args):
     camera = args.assets/"data/scan40/cameras.npz"
     previous = read_json(args.prior_truth)
     if (previous["scan"] != 40 or sha(camera) != HASHES[40][0] or
-            previous["cameras_sha256"] != HASHES[40][0] or set(previous["held_out"]) != set(HELD)):
+            previous["cameras_sha256"] != HASHES[40][0] or sorted(previous["held_out"]) != sorted(HELD)):
         raise ValueError("Prior truth or pinned scan40 calibration identity mismatch")
     previous_views = {int(v["camera"]):v for v in previous["views"]}
+    if len(previous_views) != len(previous["views"]) or not set(HELD).issubset(previous_views):
+        raise ValueError("Prior truth must identify all four original maps with unique camera IDs")
     folder = args.out/"scan40"
     if (args.out.resolve().is_relative_to(args.prior_truth.parent.resolve())
             or args.prior_truth.parent.resolve().is_relative_to(args.out.resolve())
@@ -74,17 +76,25 @@ def fetch(args):
         if old and old["pool_sha256"] != sha(manifest):
             raise ValueError("Existing result belongs to a different pool")
         prior_done = {v["camera"]:v for v in old.get("views",[])}
+        if len(prior_done) != len(old.get("views",[])) or not set(prior_done).issubset(ids):
+            raise ValueError("Invalid camera IDs in existing progress")
         for idx,cid in enumerate(ids):
             info = selected_info(archive,40,cid)
             src = args.assets/"data/audit"/f"scan40_{cid}.pfm"
             if cid in previous_views:
                 side = previous_views[cid]
-                src = args.prior_truth.parent/side["pfm"]
+                relative = Path(side["pfm"])
+                if (relative.is_absolute() or ".." in relative.parts or not
+                        (args.prior_truth.parent/relative).resolve().is_relative_to(args.prior_truth.parent.resolve())):
+                    raise ValueError(f"Invalid prior map path for camera {cid}")
+                src = args.prior_truth.parent/relative
                 if (sha(src) != side["sha256"] or side["entry"] != info.filename
                         or side["crc32"] != info.CRC or side["bytes"] != info.file_size):
                     raise ValueError(f"Frozen prior map differs from canonical member for camera {cid}")
             dst = folder/f"depth_map_{cid:04d}.pfm"
             record = acquire(archive,info,dst,src)
+            if cid in previous_views and record["sha256"] != previous_views[cid]["sha256"]:
+                raise ValueError(f"Verified map SHA differs from the prior map for camera {cid}")
             if cid in prior_done:
                 old_row = prior_done[cid]
                 if any(old_row[k] != record[k] for k in ("entry","sha256","crc32","bytes")):
