@@ -83,7 +83,7 @@ def export_chart(repo, scene, out):
                confidence_min=-1., chart_code=sha(inspect.getfile(charts.get_gaussian_parameters_from_charts_data))))
 
 
-def evaluate(mesh, directory, script, scan, out, workers):
+def evaluate(mesh, directory, script, scan, out, workers, *, seed=23):
     import open3d as o3d
 
     if sha(script) != EVALUATOR:
@@ -91,7 +91,7 @@ def evaluate(mesh, directory, script, scan, out, workers):
     files = [directory / "ObsMask" / f"ObsMask{scan}_10.mat", directory / "ObsMask" / f"Plane{scan}.mat",
              directory / "Points/stl" / f"stl{scan:03d}_total.ply"]
     inputs = dict(mesh=sha(mesh), truth={f.name:sha(f) for f in files}, evaluator=EVALUATOR,
-                  scan=scan, seed=23, metres_to_mm=1000., density_mm=.2, patch_mm=60., truncation_mm=20.)
+                  scan=scan, seed=seed, metres_to_mm=1000., density_mm=.2, patch_mm=60., truncation_mm=20.)
     out.mkdir(parents=True, exist_ok=True)
     done = out / "metrics.json"
     if done.is_file():
@@ -107,11 +107,12 @@ def evaluate(mesh, directory, script, scan, out, workers):
     if not o3d.io.write_triangle_mesh(str(path), geom):
         raise OSError(f"Could not write metric mesh: {path}")
     rng = np.random.default_rng
+    shuffle_seed = seed
     pool = multiprocessing.Pool
     # Keep the equations and mesh sampler of the pinned implementation.
     params = [str(script), "--data",str(path),"--scan",str(scan),"--mode","mesh",
               "--dataset_dir",str(directory),"--vis_out_dir",str(out)]
-    with patch.object(sys, "argv", params), patch.object(np.random, "default_rng", lambda seed=None: rng(23 if seed is None else seed)), patch.object(multiprocessing,"Pool", lambda: pool(processes=workers)):
+    with patch.object(sys, "argv", params), patch.object(np.random, "default_rng", lambda seed=None: rng(shuffle_seed if seed is None else seed)), patch.object(multiprocessing,"Pool", lambda: pool(processes=workers)):
         z = runpy.run_path(str(script), run_name="__main__")
     d2s, s2d = float(z["mean_d2s"]), float(z["mean_s2d"])
     if not np.isfinite([d2s,s2d]).all():
