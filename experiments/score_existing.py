@@ -13,6 +13,7 @@ from e1.io import read_json, sha, write_json
 from e1.prepare import _calibration
 from . import dtu, matcha_batch, matcha_mesh
 from .matcha_stage import OFFICIAL_SHA
+from . import camera_geometry_v2 as cg
 
 
 class Pending(Exception):
@@ -90,13 +91,13 @@ def stage_input(root, scan, stage, group):
     return source, mesh, dependencies
 
 
-def chart_coordinates(pts, depths, scale, pose, intrinsic):
+def chart_coordinates(pts, depths, scale, pose, intrinsic, chart_pose=None):
     cam=pts.astype(np.float64)/scale @ pose[:3,:3].T + pose[:3,3]
     z=cam[...,2]
     if not np.isfinite(cam).all() or not np.isfinite(depths).all():
         raise ValueError("Invalid chart geometry")
-    if not np.allclose(z,depths/scale,rtol=2e-4,atol=3e-5):
-        raise ValueError("Metric chart depth does not match transformed native vertices")
+    native_um=cg.compare_depths(pts.astype(np.float64)/scale,depths.astype(np.float64)/scale,
+                                pose if chart_pose is None else chart_pose)
     uvw=cam@intrinsic.T
     positive=z>1.e-6
     pixels=np.floor(uvw[...,:2]/np.where(positive,z,1.)[...,None]+.5).astype(np.int64)
@@ -109,12 +110,20 @@ def chart_coordinates(pts, depths, scale, pose, intrinsic):
                 positive_vertices=int(positive.sum()),projected_inside=int(inside.sum()),
                 native_fraction_inside=float(inside.mean()),unique_camera256_pixels=unique,
                 camera256_fraction=unique/65536.,pixel_min=hits.min(0).tolist(),pixel_max=hits.max(0).tolist(),
+                max_native_vertex_depth_um=native_um,
                 p95_vertex_depth_error_mm=float(np.percentile(np.abs(z-depths/scale),95)*1000),
                 max_vertex_depth_error_mm=float(np.abs(z-depths/scale).max()*1000))
 
 
 def coordinate_audit(root,scan,source):
     site=root/"e2"/f"scan{scan}"
+    proof_file=site/"camera_replay_v2"/"verified.json"
+    if not proof_file.is_file():
+        probe=proof_file.with_name("attempt1.json")
+        if not probe.is_file():
+            raise Pending(str(proof_file))
+        proof_file=probe
+    proof=cg.load_camera_proof(proof_file,site/"native",site/"input")
     input_note=read_json(site/"input/input.json")
     if input_note["coordinate_unit"]!="metres":
         raise ValueError("Expected MAtCha inputs in metres")
@@ -146,10 +155,17 @@ def coordinate_audit(root,scan,source):
             k256=transform@k
             if not np.allclose(k256,row["K_depth"],rtol=1.e-6,atol=1.e-5):
                 raise ValueError("Pixel-centre crop transform differs from frozen input")
-            stats=chart_coordinates(points[i],depths[i],scale,pose,k256)
+            owner=proof["views"][str(row["view"])]
+            if owner["filename"]!=name or not np.allclose(owner["dataset_w2c_m"],pose,atol=1e-8,rtol=1e-8):
+                raise ValueError("Native chart pose receipt differs from frozen dataset calibration")
+            chart_pose=np.asarray(owner["p3d_w2c_m"])
+            stats=chart_coordinates(points[i],depths[i],scale,pose,k256,chart_pose)
+            stats["native_to_calibrated_centre_mm"]=float(1000*np.linalg.norm(
+                np.linalg.inv(chart_pose)[:3,3]-np.linalg.inv(pose)[:3,3]))
             stats["camera_center_error_mm"]=float(1000*np.linalg.norm(c2w[:3,3]-np.linalg.inv(pose)[:3,3]))
             result[str(row["view"])]=stats
     return dict(scale_factor=scale,metres_to_scanner_mm=1000.,scanner_camera_sha256=sha(raw),
+                native_camera_proof_sha256=sha(proof_file),native_camera_proof=str(proof_file),
                 convention="World coordinates of DTU calibration; pixel-centre crop; optical-axis depth",per_view=result)
 
 
