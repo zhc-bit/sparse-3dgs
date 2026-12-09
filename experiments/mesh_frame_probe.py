@@ -194,11 +194,9 @@ def run_probe(run,scan,groups,random_count):
             camera=next(c for c in trained if int(Path(c["img_name"]).stem)==25)
             world_delta=captured/1000.-np.asarray(camera["position"])
             cv=world_delta@np.asarray(camera["rotation"])
-            xy=cv[:,:2]/cv[:,2:3]*[camera["fx"],camera["fy"]]+[camera["width"]/2,camera["height"]/2]
-            normalized=(xy+.5)*[256./camera["width"],256./camera["height"]]-.5
             m["training_camera"]=dict(centre_difference_mm=float(np.linalg.norm(1000*np.asarray(camera["position"])-center)),
-                camera_z_minus_raw_z_mm=quantile(1000*cv[:,2]-saved),symmetric_fov_projection_pixel_drift=quantile(
-                    np.linalg.norm(normalized-points,axis=1)),renderer_convention="centered FoV; compare projected crop pixels")
+                camera_z_minus_raw_z_mm=quantile(1000*cv[:,2]-saved),
+                pixel_projection_diagnostic="Use experiments.training_frame_probe for the camera-specific RGB rectification.")
         out["meshes"][g]=m
     hashes.update({k:v["sha256"] for k,v in src.hashes.items()})
     out["source_sha256"]=hashes
