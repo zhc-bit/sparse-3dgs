@@ -28,6 +28,7 @@ STAGE = "r4-i3-align"
 REASONS = dict(supported=0, initial_behind_or_nonfinite=1, initial_outside=2,
                initial_invalid_da3=3, iteration_behind_or_nonfinite=4,
                iteration_outside=5, iteration_invalid_da3=6, fixed_point_unresolved=7)
+EXACT_SEARCH = dict(zero=0, unique=1, multiple=2, not_attempted=255)
 
 
 def to_camera(points, w2c):
@@ -95,7 +96,61 @@ def solve_rays(ray, origin, K, depth, valid, reference_z, edge_limit):
         strict_final_uv=latest_uv, strict_final_outside_distance_px=latest_distance)
 
 
-def ray_plane_intersections(center, unit_points, pose, K, depth, valid, bounded_edge=False):
+def intersected_pixels(start, end, height, width):
+    """Enumerate a conservative pixel set for the projected ray segment."""
+    # One contiguous x interval per crossed y strip bounds work by the raster
+    # dimensions and the segment length, including exact boundary crossings.
+    eps = 1e-8
+    lo = np.floor(np.minimum(start, end) + .5 - eps)
+    hi = np.floor(np.maximum(start, end) + .5 + eps)
+    y0, y1 = int(max(lo[1], 0)), int(min(hi[1], height-1))
+    rows = np.arange(y0, y1+1, dtype=np.int64)
+    if not len(rows):
+        return np.empty((0, 2), dtype=np.int64)
+    delta = end - start
+    if abs(delta[1]) < eps:
+        left = np.full(len(rows), min(start[0], end[0]))
+        right = np.full(len(rows), max(start[0], end[0]))
+    else:
+        enter = (rows - .5 - eps - start[1]) / delta[1]
+        leave = (rows + .5 + eps - start[1]) / delta[1]
+        endpoints = np.clip(np.array([enter, leave]), 0, 1)
+        x_at_boundary = start[0] + delta[0] * endpoints
+        left, right = x_at_boundary.min(axis=0), x_at_boundary.max(axis=0)
+    first = np.maximum(np.floor(left + .5 - eps), 0)
+    last = np.minimum(np.floor(right + .5 + eps), width-1)
+    spans = np.maximum(last - first + 1, 0).astype(np.int64)
+    # Clip first before integer conversion so extremely distant footprints do
+    # not overflow the candidate index type in an empty strip.
+    first = np.minimum(first, width).astype(np.int64)
+    offsets = np.cumsum(spans) - spans
+    x = np.arange(int(spans.sum())) - np.repeat(offsets, spans) + np.repeat(first, spans)
+    return np.column_stack((x, np.repeat(rows, spans)))
+
+
+def exact_interior_roots(ray, origin, K, depth, valid, near_z, far_z):
+    """Intersect each reachable DA3 depth cell and return all positive roots."""
+    direction = ray[2]
+    if not np.isfinite(ray).all() or direction <= MIN_DIRECTION_Z or origin[2] >= far_z:
+        return np.empty((0, 2), dtype=np.int64), np.empty(0), 0
+    endpoints = (np.asarray([max(near_z, origin[2]), far_z]) - origin[2]) / direction
+    projected, front = uv_z(origin + ray * endpoints[:, None], K)
+    if not front.all():
+        # The admissible interval starts at a positive frozen DA3 depth. If
+        # this cannot be projected numerically, no root is certified.
+        return np.empty((0, 2), dtype=np.int64), np.empty(0), 0
+    candidates = intersected_pixels(*projected, *valid.shape)
+    x, y = candidates.T
+    candidates = candidates[valid[y, x]]
+    x, y = candidates.T
+    z = (depth[y, x].astype(np.float64) - origin[2]) / direction
+    hit, usable, *_ = pixel_queries(origin + ray * z[:, None], K, valid)
+    accepted = (z > 0) & usable & (hit == candidates).all(axis=1)
+    return candidates[accepted], z[accepted], len(candidates)
+
+
+def ray_plane_intersections(center, unit_points, pose, K, depth, valid, bounded_edge=False,
+                            exact_interior=False):
     """Intersect actual rays and optionally extend verified DA3 edge pixels."""
     if (depth.ndim != 2 or valid.shape != depth.shape or not valid.any()
             or not np.all(np.isfinite(depth[valid]) & (depth[valid] > 0))):
@@ -108,11 +163,26 @@ def ray_plane_intersections(center, unit_points, pose, K, depth, valid, bounded_
     distances = diagnostic["strict_final_outside_distance_px"]
     admissible = (np.isin(reasons, [REASONS["initial_outside"], REASONS["iteration_outside"]])
                   & (distances <= EDGE_LIMIT_PX))
-    missing = ~np.isfinite(z)
     use_edge = np.zeros(len(z), dtype=bool)
     edge_reason = np.full(len(z), 255, dtype=np.uint8)
     final_uv = diagnostic["strict_final_uv"].copy()
     final_distance = distances.copy()
+    found = np.full(len(z), EXACT_SEARCH["not_attempted"], dtype=np.uint8)
+    tested = np.zeros(len(z), dtype=np.int32)
+    roots = np.zeros(len(z), dtype=np.int32)
+    if exact_interior:
+        near_z = float(depth[valid].min())
+        far_z = float(depth[valid].max())
+        for index in np.flatnonzero(reasons == REASONS["fixed_point_unresolved"]):
+            cells, optical_z, tested[index] = exact_interior_roots(
+                ray[index], origin, K, depth, valid, near_z, far_z)
+            roots[index] = len(cells)
+            found[index] = min(len(cells), EXACT_SEARCH["multiple"])
+            if len(cells) == 1:
+                z[index], coords[index] = optical_z[0], cells[0]
+                uv, _ = uv_z((origin + ray[index] * z[index])[None], K)
+                final_uv[index], final_distance[index] = uv[0], 0.
+    missing = ~np.isfinite(z)
     diagnostic["bounded_edge_admissible"] = admissible
     if bounded_edge and missing.any() and np.all(admissible[missing]):
         ext_z, ext_coords, _, extended = solve_rays(
@@ -125,7 +195,9 @@ def ray_plane_intersections(center, unit_points, pose, K, depth, valid, bounded_
             coords[missing] = ext_coords
             use_edge[missing] = True
     diagnostic.update(final_uv=final_uv, final_outside_distance_px=final_distance,
-                      bounded_edge_continued=use_edge, bounded_edge_trial_reason=edge_reason)
+                      bounded_edge_continued=use_edge, bounded_edge_trial_reason=edge_reason,
+                      exact_interior_result=found, exact_interior_root_count=roots,
+                      exact_interior_valid_cells_checked=tested)
     return z, coords, initial, diagnostic
 
 
@@ -169,10 +241,11 @@ def emit(log, event, **fields):
 
 
 class NativeDepthProvider:
-    def __init__(self, data, log, bounded_edge):
+    def __init__(self, data, log, bounded_edge, exact_interior):
         self.data = data
         self.log = log
         self.bounded_edge = bounded_edge
+        self.exact_interior = exact_interior
         self.audit_folder = log.parent / "ray-maps"
         self.audit_folder.mkdir(exist_ok=True)
         self.views = {}
@@ -196,7 +269,7 @@ class NativeDepthProvider:
         ones = torch.ones((height, width), device=image.device, dtype=torch.float32)
         units = wrapper.backproject_depth(camera_idx, ones).double().cpu().numpy()
         z, pix, initially_supported, diagnostic = ray_plane_intersections(
-            center, units, pose, K, da3, valid, self.bounded_edge)
+            center, units, pose, K, da3, valid, self.bounded_edge, self.exact_interior)
         filled = np.isfinite(z)
         reasons = diagnostic["strict_reason"]
         distances = diagnostic["strict_final_outside_distance_px"]
@@ -214,6 +287,11 @@ class NativeDepthProvider:
                         bounded_edge_continued=int(np.count_nonzero(continued)),
                         max_outside_px_among_continued=max_finite(
                             diagnostic["final_outside_distance_px"][continued]),
+                        exact_interior_results={
+                            name: int(np.count_nonzero(diagnostic["exact_interior_result"] == code))
+                            for name, code in EXACT_SEARCH.items()},
+                        exact_interior_valid_cells_checked=int(
+                            diagnostic["exact_interior_valid_cells_checked"].sum()),
                         ray_map=str(file), ray_map_sha256=sha(file))
         emit(self.log, "mapped", **counters)
         if not np.all(filled):
@@ -336,7 +414,8 @@ def align(args):
     fingerprints.update(adapter_sha=sha(Path(__file__)), official=OFFICIAL_SHA,
                         upstream_entry=sha(entry), charts_alignment_config=sha(config),
                         edge_policy="bounded_DA3_edge_continuation" if args.bounded_edge else "strict",
-                        edge_limit_px=EDGE_LIMIT_PX if args.bounded_edge else 0.)
+                        edge_limit_px=EDGE_LIMIT_PX if args.bounded_edge else 0.,
+                        exact_interior=args.exact_interior)
     if receipt.exists():
         existing = read_json(receipt)
         if (existing["inputs"] == fingerprints and existing["artifacts"] == artifact_paths("align", scene)
@@ -353,7 +432,7 @@ def align(args):
 
     if not torch.cuda.is_available():
         raise RuntimeError("Native MAtCha chart alignment needs CUDA")
-    provider = NativeDepthProvider(da3, log, args.bounded_edge)
+    provider = NativeDepthProvider(da3, log, args.bounded_edge, args.exact_interior)
     overlay = replacement_pointmap(pointmap.get_pointmap_from_sfm_data_with_depthanything, provider)
     command = [str(entry), "--source_path", str(scene), "--mast3r_scene", str(scene),
                "--output_path", str(scene)]
@@ -380,6 +459,8 @@ def main():
     parser.add_argument("--scan", type=int, choices=(24, 37, 40, 106), required=True)
     parser.add_argument("--bounded-edge", action="store_true",
                         help="Diagnostic: continue only valid DA3 boundary samples within 2 pixels")
+    parser.add_argument("--exact-interior", action="store_true",
+                        help="Enumerate projected depth cells only for interior fixed-point failures")
     args = parser.parse_args()
     for key in ("repo", "source", "pilot", "out"):
         setattr(args, key, verify_path(ROOT, getattr(args, key), strict=(key != "out")))
