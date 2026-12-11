@@ -184,6 +184,7 @@ def run_forward(model, scene, scale, torch, da3_api, device):
     }
     if prediction.sky is not None:
         arrays["sky"] = prediction.sky
+    metric_flag = prediction.is_metric
     diagnostics = {
         "forward_and_preprocess_seconds": seconds,
         "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
@@ -194,7 +195,7 @@ def run_forward(model, scene, scale, torch, da3_api, device):
         "depth_valid": valid.reshape(3, -1).sum(axis=1).tolist(),
         "depth_pixels_per_view": height * width,
         "processed_hw": [height, width],
-        "returned_model_is_metric_flag": int(prediction.is_metric),
+        "returned_model_is_metric_flag": int(metric_flag) if isinstance(metric_flag, (int, np.integer)) else None,
     }
     return arrays, diagnostics
 
