@@ -49,7 +49,7 @@ def project_disk_aabb(splat2world, full_proj, width, height):
     z = t[:, :, 2]
     denom = (z.square() * cutoff).sum(1)
     scale = z.square().abs().sum(1).clamp_min(1.)
-    valid = (denom < -1.e-10 * scale) & torch.isfinite(t).all(dim=(1, 2))
+    valid = (denom < -1.e-10 * scale) & torch.isfinite(t).all(dim=1).all(dim=1)
     f = cutoff[None, :] / torch.where(valid, denom, -torch.ones_like(denom))[:, None]
     centre = (f[:, :, None] * t[:, :, :2] * z[:, :, None]).sum(1)
     tmp = (f[:, :, None] * t[:, :, :2].square()).sum(1)
