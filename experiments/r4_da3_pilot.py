@@ -89,7 +89,65 @@ def load_scene(source, scan):
     return {
         "manifest": manifest, "images": images, "image_hashes": outputs,
         "K": intrinsics, "K_work": work_intrinsics, "extrinsics": extrinsics,
+        "input_wh": [1200, 1200], "input_mode": "prepared_square",
     }
+
+
+def native_rectified_scene(source, scan):
+    """Use the actual pinned MAtCha image FoV for a paired I3 input."""
+    import cv2
+    from .matcha_stage import OFFICIAL_SHA, artifact_paths
+    from .training_frame_probe import calibrated_target
+
+    scene = load_scene(source, scan)
+    site = scene["manifest"].parent.parent
+    native = verify_path(site, site / "native")
+    receipt_path = verify_path(native, native / "round2-sfm.json")
+    receipt = read_json(receipt_path)
+    if (receipt["fingerprint"]["official"] != OFFICIAL_SHA
+            or receipt["fingerprint"]["manifest"] != sha(scene["manifest"])
+            or receipt["artifacts"] != artifact_paths("sfm", native)):
+        raise ValueError("Native rectification does not trace to the pinned scene")
+
+    new_images, intrinsics, sizes = [], [], []
+    diagnostic = {}
+    prepared = verify_path(site, site / "input/cameras.npz")
+    if sha(prepared) != scene["image_hashes"]["cameras.npz"]:
+        raise ValueError("Frozen metric cameras changed")
+    with np.load(prepared, allow_pickle=False) as cameras:
+        for i, (view, before) in enumerate(zip(VIEWS, scene["images"])):
+            name = f"images/{view:06d}.png"
+            path = verify_path(native, native / name)
+            mat = cameras[f"world_mat_{i}"].astype(np.float32) @ cameras[f"scale_mat_{i}"].astype(np.float32)
+            camera = cv2.decomposeProjectionMatrix(mat[:3, :4])[0]
+            camera /= camera[2, 2]
+            np.testing.assert_allclose(camera, scene["K"][i], atol=1.e-3, rtol=1.e-6)
+            target, wh = calibrated_target(camera, 1200, 1200)
+            original = cv2.imread(str(before))
+            image = cv2.imread(str(path))
+            if original is None or image is None or original.shape != (1200, 1200, 3) or image.shape != (*wh[::-1], 3):
+                raise ValueError(f"Unexpected paired rectified raster for view {view}")
+            maps = cv2.initUndistortRectifyMap(camera, np.zeros(4), None, target, wh, cv2.CV_32FC2)
+            replay = cv2.remap(original, *maps, interpolation=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+            difference = np.abs(replay.astype(np.int16) - image)
+            mae = float(difference.mean())
+            if mae > .10:
+                raise ValueError(f"Pinned chart RGB does not replay to within .10 levels (view {view}: {mae:g})")
+            new_images.append(path)
+            intrinsics.append(target)
+            sizes.append(wh)
+            diagnostic[str(view)] = {
+                "rgb_sha256": receipt["artifacts"][name],
+                "size_wh": list(wh), "replay_rgb_mae_255": mae,
+                "replay_rgb_maximum_255": int(difference.max()),
+                "rectified_K": target.tolist(),
+            }
+    if len(set(sizes)) != 1:
+        raise ValueError("Cannot preserve matching native FoV with variable preprocessor batch shapes")
+    scene.update(images=new_images, K=np.asarray(intrinsics), input_wh=list(sizes[0]),
+                 image_hashes=receipt["artifacts"], input_mode="native_rectified",
+                 native_sfm_receipt_sha256=sha(receipt_path), native_rectification=diagnostic)
+    return scene
 
 
 def centers(extrinsics):
@@ -158,7 +216,8 @@ def run_forward(model, scene, scale, torch, da3_api, device):
             or not np.isfinite(prediction.conf).all() or prediction.gaussians is not None):
         raise ValueError("Unexpected official DA3 depth, confidence, image or Gaussian output")
     np.testing.assert_allclose(prediction.extrinsics, extrinsics[:, :3], atol=1e-6, rtol=0)
-    expected_k = np.diag([width / 1200, height / 1200, 1]) @ scene["K"]
+    input_width, input_height = scene.get("input_wh", [1200, 1200])
+    expected_k = np.diag([width / input_width, height / input_height, 1]) @ scene["K"]
     np.testing.assert_allclose(prediction.intrinsics, expected_k, atol=2e-4, rtol=1e-6)
     if not np.isfinite(raw["extrinsics"]).all():
         raise ValueError("Model predicted nonfinite camera poses")
@@ -255,6 +314,8 @@ def main():
     for name in ("source", "out", "upstream", "model"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--scan", required=True, nargs="+", type=int, choices=(24, 37, 40, 106))
+    parser.add_argument("--native-rectified", action="store_true",
+                        help="Pair I3 with the frozen MAtCha rectification; write a distinct cache")
     args = parser.parse_args()
     source = verify_path(ROOT, args.source)
     upstream = verify_path(ROOT, args.upstream)
@@ -282,13 +343,17 @@ def main():
     model = None
     output.mkdir(parents=True, exist_ok=True)
     for scan in dict.fromkeys(args.scan):
-        scene = load_scene(source, scan)
+        scene = native_rectified_scene(source, scan) if args.native_rectified else load_scene(source, scan)
         identity = dict(scan=scan, views=list(VIEWS), code_sha256=sha(Path(__file__)),
                         input_manifest_sha256=sha(scene["manifest"]),
                         image_sha256=[scene["image_hashes"][f"images/{v:06d}.png"] for v in VIEWS],
                         upstream_sha=UPSTREAM_SHA, model_revision=MODEL_REV, model_files=FILES,
                         preprocessor=PROCESS_METHOD, resolution=RESOLUTION, reference_view=REF_VIEW,
                         align_to_input_ext_scale=True, infer_gs=False)
+        if args.native_rectified:
+            identity.update(input_mode=scene["input_mode"], input_wh=scene["input_wh"],
+                            native_sfm_receipt_sha256=scene["native_sfm_receipt_sha256"],
+                            native_rectification=scene["native_rectification"])
         folder = verify_path(output, output / f"scan{scan}", strict=False)
         folder.mkdir(exist_ok=True)
         results = []
