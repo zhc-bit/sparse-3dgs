@@ -23,7 +23,11 @@ from .r4_da3_pilot import ROOT, VIEWS, UPSTREAM_SHA, MODEL_REV, FILES, verify_pa
 MAX_ITERATIONS = 6
 REPLAY_LIMIT_UM = 2
 MIN_DIRECTION_Z = 1e-8
+EDGE_LIMIT_PX = 2.0
 STAGE = "r4-i3-align"
+REASONS = dict(supported=0, initial_behind_or_nonfinite=1, initial_outside=2,
+               initial_invalid_da3=3, iteration_behind_or_nonfinite=4,
+               iteration_outside=5, iteration_invalid_da3=6, fixed_point_unresolved=7)
 
 
 def to_camera(points, w2c):
@@ -38,53 +42,101 @@ def uv_z(points, K):
     return uv, good
 
 
-def sampled_pixels(camera_xyz, K, valid):
+def pixel_queries(camera_xyz, K, valid, edge_limit=0.0):
     pixels, front = uv_z(camera_xyz, K)
     h, w = valid.shape
-    inside = front & (pixels >= [-.5, -.5]).all(axis=1) & (pixels < [w-.5, h-.5]).all(axis=1)
+    lo, hi = np.array([-.5, -.5]), np.array([w-.5, h-.5])
+    outside_vector = np.maximum(np.maximum(lo - pixels, pixels - hi), 0)
+    outside_distance = np.linalg.norm(outside_vector, axis=1)
+    inside = front & (pixels >= lo).all(axis=1) & (pixels < hi).all(axis=1)
+    in_domain = inside | (front & (outside_distance <= edge_limit) & (edge_limit > 0))
     coords = np.zeros_like(pixels, dtype=np.int64)
-    coords[inside] = np.floor(pixels[inside] + .5).astype(np.int64)
-    inside &= valid[coords[:, 1], coords[:, 0]]
-    return coords, inside
+    coords[in_domain] = np.clip(np.floor(pixels[in_domain] + .5), [0, 0], [w-1, h-1]).astype(np.int64)
+    usable = in_domain & valid[coords[:, 1], coords[:, 0]]
+    return coords, usable, front, in_domain, pixels, outside_distance
 
 
-def ray_plane_intersections(center, unit_points, pose, K, depth, valid):
-    """Return nominal P3D optical z at the stable nearest DA3 pixel on each ray."""
-    if (depth.ndim != 2 or valid.shape != depth.shape or not valid.any()
-            or not np.all(np.isfinite(depth[valid]) & (depth[valid] > 0))):
-        raise ValueError("Expected a DA3 positive optical-depth raster with an explicit valid mask")
-    ray = (unit_points - center) @ pose[:3, :3].T
-    origin = to_camera(center, pose)
+def solve_rays(ray, origin, K, depth, valid, reference_z, edge_limit):
     direction = ray[:, 2]
-    reference_z = float(np.median(depth[valid]))
-    initial = np.flatnonzero(direction > MIN_DIRECTION_Z)
-    initial_z = (reference_z - origin[2]) / direction[initial]
-    initial = initial[initial_z > 0]
-    initial_z = (reference_z - origin[2]) / direction[initial]
-    pixels, ok = sampled_pixels(origin + ray[initial] * initial_z[:, None], K, valid)
-    active, pixels = initial[ok], pixels[ok]
-    h = len(unit_points)
-    chosen_uv = np.full((h, 2), -1, dtype=np.int32)
-    chosen_z = np.full(h, np.nan, dtype=np.float64)
+    positive = np.isfinite(ray).all(axis=1) & (direction > MIN_DIRECTION_Z)
+    initial_z = np.divide(reference_z - origin[2], direction, out=np.full(len(ray), np.nan), where=positive)
+    initial_z[initial_z <= 0] = np.nan
+    pixels, ok, front, in_domain, initial_uv, initial_distance = pixel_queries(
+        origin + ray * initial_z[:, None], K, valid, edge_limit)
+    reason = np.full(len(ray), REASONS["initial_behind_or_nonfinite"], dtype=np.uint8)
+    reason[front & ~in_domain] = REASONS["initial_outside"]
+    reason[in_domain & ~ok] = REASONS["initial_invalid_da3"]
+    reason[ok] = REASONS["fixed_point_unresolved"]
+    active, pixels = np.flatnonzero(ok), pixels[ok]
+    chosen_uv = np.full((len(ray), 2), -1, dtype=np.int32)
+    chosen_z = np.full(len(ray), np.nan, dtype=np.float64)
+    latest_uv, latest_distance = initial_uv.copy(), initial_distance.copy()
     initially_supported = len(active)
     for _ in range(MAX_ITERATIONS):
         if not len(active):
             break
         target = depth[pixels[:, 1], pixels[:, 0]].astype(np.float64)
         candidate_z = (target - origin[2]) / direction[active]
-        hit, usable = sampled_pixels(origin + ray[active] * candidate_z[:, None], K, valid)
-        usable &= candidate_z > 0
+        candidate_z[candidate_z <= 0] = np.nan
+        hit, usable, front, in_domain, uv, distance = pixel_queries(
+            origin + ray[active] * candidate_z[:, None], K, valid, edge_limit)
+        latest_uv[active], latest_distance[active] = uv, distance
+        reason[active[~front]] = REASONS["iteration_behind_or_nonfinite"]
+        reason[active[front & ~in_domain]] = REASONS["iteration_outside"]
+        reason[active[in_domain & ~usable]] = REASONS["iteration_invalid_da3"]
         accept = usable & np.all(pixels == hit, axis=1)
         chosen_uv[active[accept]] = hit[accept]
         chosen_z[active[accept]] = candidate_z[accept]
+        reason[active[accept]] = REASONS["supported"]
         advance = usable & ~accept
         active, pixels = active[advance], hit[advance]
-    return chosen_z, chosen_uv, initially_supported
+    return chosen_z, chosen_uv, initially_supported, dict(
+        strict_reason=reason, initial_uv=initial_uv, initial_outside_distance_px=initial_distance,
+        strict_final_uv=latest_uv, strict_final_outside_distance_px=latest_distance)
 
 
-def verify_replay(points, pose, K, da3, valid, expected_uv):
+def ray_plane_intersections(center, unit_points, pose, K, depth, valid, bounded_edge=False):
+    """Intersect actual rays and optionally extend verified DA3 edge pixels."""
+    if (depth.ndim != 2 or valid.shape != depth.shape or not valid.any()
+            or not np.all(np.isfinite(depth[valid]) & (depth[valid] > 0))):
+        raise ValueError("Expected a DA3 positive optical-depth raster with an explicit valid mask")
+    ray = (unit_points - center) @ pose[:3, :3].T
+    origin = to_camera(center, pose)
+    reference_z = float(np.median(depth[valid]))
+    z, coords, initial, diagnostic = solve_rays(ray, origin, K, depth, valid, reference_z, 0.)
+    reasons = diagnostic["strict_reason"]
+    distances = diagnostic["strict_final_outside_distance_px"]
+    admissible = (np.isin(reasons, [REASONS["initial_outside"], REASONS["iteration_outside"]])
+                  & (distances <= EDGE_LIMIT_PX))
+    missing = ~np.isfinite(z)
+    use_edge = np.zeros(len(z), dtype=bool)
+    edge_reason = np.full(len(z), 255, dtype=np.uint8)
+    final_uv = diagnostic["strict_final_uv"].copy()
+    final_distance = distances.copy()
+    diagnostic["bounded_edge_admissible"] = admissible
+    if bounded_edge and missing.any() and np.all(admissible[missing]):
+        ext_z, ext_coords, _, extended = solve_rays(
+            ray[missing], origin, K, depth, valid, reference_z, EDGE_LIMIT_PX)
+        final_uv[missing] = extended["strict_final_uv"]
+        final_distance[missing] = extended["strict_final_outside_distance_px"]
+        edge_reason[missing] = extended["strict_reason"]
+        if np.isfinite(ext_z).all():
+            z[missing] = ext_z
+            coords[missing] = ext_coords
+            use_edge[missing] = True
+    diagnostic.update(final_uv=final_uv, final_outside_distance_px=final_distance,
+                      bounded_edge_continued=use_edge, bounded_edge_trial_reason=edge_reason)
+    return z, coords, initial, diagnostic
+
+
+def verify_replay(points, pose, K, da3, valid, expected_uv, continued):
     calibrated = to_camera(points, pose)
-    pixels, supported = sampled_pixels(calibrated, K, valid)
+    # Only strictly rejected rays explicitly accepted by the bounded-edge
+    # diagnostic may be checked with a clipped coordinate rule.
+    pixels, supported, _, _, _, distance = pixel_queries(calibrated, K, valid)
+    if continued.any():
+        pixels[continued], supported[continued], _, _, _, _ = pixel_queries(
+            calibrated[continued], K, valid, EDGE_LIMIT_PX)
     same_pixel = supported & np.all(pixels == expected_uv, axis=1)
     target = da3[expected_uv[:, 1], expected_uv[:, 0]]
     replay_um = np.abs(calibrated[:, 2] - target) * 1e6
@@ -93,7 +145,20 @@ def verify_replay(points, pose, K, da3, valid, expected_uv):
     maximum = float(replay_um.max())
     if maximum > REPLAY_LIMIT_UM:
         raise ValueError(f"Native float32 backprojection misses DA3 optical depths by {maximum:.3f} um")
-    return maximum
+    return maximum, float(distance[continued].max()) if continued.any() else 0.
+
+
+def write_ray_diagnostic(path, width, diagnostic, coords, z):
+    part = path.with_suffix(".partial")
+    with part.open("wb") as stream:
+        np.savez_compressed(stream, **diagnostic, da3_sample_xy=coords, native_optical_z=z,
+                            native_grid_width=np.int64(width))
+    os.replace(part, path)
+
+
+def max_finite(values):
+    finite = values[np.isfinite(values)]
+    return float(finite.max()) if len(finite) else None
 
 
 def emit(log, event, **fields):
@@ -104,9 +169,12 @@ def emit(log, event, **fields):
 
 
 class NativeDepthProvider:
-    def __init__(self, data, log):
+    def __init__(self, data, log, bounded_edge):
         self.data = data
         self.log = log
+        self.bounded_edge = bounded_edge
+        self.audit_folder = log.parent / "ray-maps"
+        self.audit_folder.mkdir(exist_ok=True)
         self.views = {}
 
     def depth(self, wrapper, camera_idx, image, image_name):
@@ -127,22 +195,42 @@ class NativeDepthProvider:
         # sampling rule and a centred FoV. Do not reconstruct rays from JSON.
         ones = torch.ones((height, width), device=image.device, dtype=torch.float32)
         units = wrapper.backproject_depth(camera_idx, ones).double().cpu().numpy()
-        z, pix, initially_supported = ray_plane_intersections(center, units, pose, K, da3, valid)
+        z, pix, initially_supported, diagnostic = ray_plane_intersections(
+            center, units, pose, K, da3, valid, self.bounded_edge)
         filled = np.isfinite(z)
+        reasons = diagnostic["strict_reason"]
+        distances = diagnostic["strict_final_outside_distance_px"]
+        continued = diagnostic["bounded_edge_continued"]
+        file = verify_path(self.audit_folder, self.audit_folder / f"view{view}.npz", strict=False)
+        write_ray_diagnostic(file, width, diagnostic, pix, z)
+        reason_counts = {}
+        for label, code in REASONS.items():
+            selected = (reasons == code)
+            reason_counts[label] = dict(count=int(np.count_nonzero(selected)),
+                                        max_outside_px=max_finite(distances[selected]))
         counters = dict(view=view, shape=[height, width], total=len(z), accepted=int(filled.sum()),
-                        initial_supported=initially_supported)
+                        initial_supported=initially_supported, strict_reasons=reason_counts,
+                        bounded_edge_admissible=int(np.count_nonzero(diagnostic["bounded_edge_admissible"])),
+                        bounded_edge_continued=int(np.count_nonzero(continued)),
+                        max_outside_px_among_continued=max_finite(
+                            diagnostic["final_outside_distance_px"][continued]),
+                        ray_map=str(file), ray_map_sha256=sha(file))
         emit(self.log, "mapped", **counters)
         if not np.all(filled):
-            raise ValueError(f"DA3 did not map to {np.count_nonzero(~filled)} native rays in view {view}")
-        return torch.as_tensor(z.reshape(height, width), dtype=ones.dtype, device=ones.device), (view, pix, counters)
+            raise ValueError(f"DA3 did not map to {np.count_nonzero(~filled)} native rays in view {view}. "
+                             f"Strict reason and projected pixel diagnostics: {file}")
+        value = torch.as_tensor(z.reshape(height, width), dtype=ones.dtype, device=ones.device)
+        return value, (view, pix, continued, counters)
 
     def verify(self, points, audit):
-        view, pixels, counters = audit
+        view, pixels, continued, counters = audit
         index = VIEWS.index(view)
-        replay = verify_replay(points.detach().reshape(-1, 3).double().cpu().numpy(),
-                               self.data["w2c_input"][index], self.data["K_processed"][index],
-                               self.data["depth_z"][index], self.data["valid"][index], pixels)
-        self.views[str(view)] = dict(**counters, maximum_native_replay_um=replay)
+        replay, edge_distance = verify_replay(
+            points.detach().reshape(-1, 3).double().cpu().numpy(),
+            self.data["w2c_input"][index], self.data["K_processed"][index],
+            self.data["depth_z"][index], self.data["valid"][index], pixels, continued)
+        self.views[str(view)] = dict(**counters, maximum_native_replay_um=replay,
+                                     replay_max_outside_px=edge_distance)
         emit(self.log, "ray_replay_passed", **self.views[str(view)])
 
 
@@ -246,10 +334,14 @@ def align(args):
     entry = args.repo / "scripts/align_charts.py"
     config = args.repo / "configs/charts_alignment/default.yaml"
     fingerprints.update(adapter_sha=sha(Path(__file__)), official=OFFICIAL_SHA,
-                        upstream_entry=sha(entry), charts_alignment_config=sha(config))
+                        upstream_entry=sha(entry), charts_alignment_config=sha(config),
+                        edge_policy="bounded_DA3_edge_continuation" if args.bounded_edge else "strict",
+                        edge_limit_px=EDGE_LIMIT_PX if args.bounded_edge else 0.)
     if receipt.exists():
         existing = read_json(receipt)
-        if existing["inputs"] == fingerprints and existing["artifacts"] == artifact_paths("align", scene):
+        if (existing["inputs"] == fingerprints and existing["artifacts"] == artifact_paths("align", scene)
+                and all(sha(verify_path(output, Path(r["ray_map"]))) == r["ray_map_sha256"]
+                        for r in existing["replay"].values())):
             emit(log, "verified_existing", artifacts=existing["artifacts"])
             return
         raise ValueError("Existing I3 receipt differs. Use an independent output directory.")
@@ -261,7 +353,7 @@ def align(args):
 
     if not torch.cuda.is_available():
         raise RuntimeError("Native MAtCha chart alignment needs CUDA")
-    provider = NativeDepthProvider(da3, log)
+    provider = NativeDepthProvider(da3, log, args.bounded_edge)
     overlay = replacement_pointmap(pointmap.get_pointmap_from_sfm_data_with_depthanything, provider)
     command = [str(entry), "--source_path", str(scene), "--mast3r_scene", str(scene),
                "--output_path", str(scene)]
@@ -286,6 +378,8 @@ def main():
     for arg in ("repo", "source", "pilot", "out"):
         parser.add_argument(f"--{arg}", type=Path, required=True)
     parser.add_argument("--scan", type=int, choices=(24, 37, 40, 106), required=True)
+    parser.add_argument("--bounded-edge", action="store_true",
+                        help="Diagnostic: continue only valid DA3 boundary samples within 2 pixels")
     args = parser.parse_args()
     for key in ("repo", "source", "pilot", "out"):
         setattr(args, key, verify_path(ROOT, getattr(args, key), strict=(key != "out")))
