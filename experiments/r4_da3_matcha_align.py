@@ -241,16 +241,17 @@ def emit(log, event, **fields):
 
 
 class NativeDepthProvider:
-    def __init__(self, data, log, bounded_edge, exact_interior):
+    def __init__(self, data, log, bounded_edge, exact_interior, matched_support_da2=False):
         self.data = data
         self.log = log
         self.bounded_edge = bounded_edge
         self.exact_interior = exact_interior
+        self.matched_support_da2 = matched_support_da2
         self.audit_folder = log.parent / "ray-maps"
         self.audit_folder.mkdir(exist_ok=True)
         self.views = {}
 
-    def depth(self, wrapper, camera_idx, image, image_name):
+    def depth(self, wrapper, camera_idx, image, image_name, da2_depth=None):
         import torch
 
         view = int(Path(image_name).stem)
@@ -271,6 +272,20 @@ class NativeDepthProvider:
         z, pix, initially_supported, diagnostic = ray_plane_intersections(
             center, units, pose, K, da3, valid, self.bounded_edge, self.exact_interior)
         filled = np.isfinite(z)
+        if da2_depth is not None:
+            if da2_depth.numel() != len(z):
+                raise ValueError("Official DA2 depth raster has an unexpected shape")
+            da2 = da2_depth.reshape(height, width)
+            candidate = torch.as_tensor(z.reshape(height, width), device=da2.device, dtype=da2.dtype)
+            probe = torch.where(torch.isfinite(candidate), candidate, da2)
+            projected = wrapper.backproject_depth(camera_idx, probe).detach().double().cpu().numpy()
+            camera_points = to_camera(projected, pose)
+            replay_pixels, supported, _, _, _, _ = pixel_queries(camera_points, K, valid)
+            replay_target = da3[replay_pixels[:, 1], replay_pixels[:, 0]]
+            filled &= (supported & np.all(replay_pixels == pix, axis=1)
+                       & (np.abs(camera_points[:, 2] - replay_target) <= REPLAY_LIMIT_UM * 1e-6))
+            diagnostic["uses_original_da2"] = ~filled
+            diagnostic["original_da2_z_m"] = da2.detach().cpu().numpy().reshape(-1)
         reasons = diagnostic["strict_reason"]
         distances = diagnostic["strict_final_outside_distance_px"]
         continued = diagnostic["bounded_edge_continued"]
@@ -283,6 +298,8 @@ class NativeDepthProvider:
                                         max_outside_px=max_finite(distances[selected]))
         counters = dict(view=view, shape=[height, width], total=len(z), accepted=int(filled.sum()),
                         initial_supported=initially_supported, strict_reasons=reason_counts,
+                        original_da2_rays=int((~filled).sum()) if da2_depth is not None else 0,
+                        usable_da3_fraction=float(filled.mean()),
                         bounded_edge_admissible=int(np.count_nonzero(diagnostic["bounded_edge_admissible"])),
                         bounded_edge_continued=int(np.count_nonzero(continued)),
                         max_outside_px_among_continued=max_finite(
@@ -294,19 +311,25 @@ class NativeDepthProvider:
                             diagnostic["exact_interior_valid_cells_checked"].sum()),
                         ray_map=str(file), ray_map_sha256=sha(file))
         emit(self.log, "mapped", **counters)
-        if not np.all(filled):
+        if da2_depth is not None and filled.mean() < .95:
+            raise ValueError(f"Matched support below 95% in view {view}")
+        if da2_depth is None and not np.all(filled):
             raise ValueError(f"DA3 did not map to {np.count_nonzero(~filled)} native rays in view {view}. "
                              f"Strict reason and projected pixel diagnostics: {file}")
         value = torch.as_tensor(z.reshape(height, width), dtype=ones.dtype, device=ones.device)
-        return value, (view, pix, continued, counters)
+        if da2_depth is not None:
+            value = torch.where(torch.as_tensor(filled.reshape(height, width), device=value.device), value, da2)
+            if not bool(torch.isfinite(value).all() & (value > 0).all()):
+                raise ValueError("Hybrid optical depth contains invalid values")
+        return value, (view, pix, continued, counters, filled)
 
     def verify(self, points, audit):
-        view, pixels, continued, counters = audit
+        view, pixels, continued, counters, filled = audit
         index = VIEWS.index(view)
         replay, edge_distance = verify_replay(
-            points.detach().reshape(-1, 3).double().cpu().numpy(),
+            points.detach().reshape(-1, 3).double().cpu().numpy()[filled],
             self.data["w2c_input"][index], self.data["K_processed"][index],
-            self.data["depth_z"][index], self.data["valid"][index], pixels, continued)
+            self.data["depth_z"][index], self.data["valid"][index], pixels[filled], continued[filled])
         self.views[str(view)] = dict(**counters, maximum_native_replay_um=replay,
                                      replay_max_outside_px=edge_distance)
         emit(self.log, "ray_replay_passed", **self.views[str(view)])
@@ -327,7 +350,11 @@ def replacement_pointmap(official, provider):
         "        depth, audit = da3_provider.depth(pointmap_cameras, cam_idx, gt_image, image_name)\n"
         + step + "        da3_provider.verify(points3d_i, audit)\n\n"
     )
-    overlay = source[:load_start] + source[load_end:start] + injected + source[end:]
+    if provider.matched_support_da2:
+        injected = injected.replace("gt_image, image_name)", "gt_image, image_name, da2_depth=depth)")
+        overlay = source[:start] + original[:original.index(step)] + injected + source[end:]
+    else:
+        overlay = source[:load_start] + source[load_end:start] + injected + source[end:]
     scope = dict(official.__globals__, da3_provider=provider)
     exec(compile(overlay, "<pinned-matcha-da3-pointmap-overlay>", "exec"), scope)
     return scope[official.__name__]
@@ -415,7 +442,7 @@ def align(args):
                         upstream_entry=sha(entry), charts_alignment_config=sha(config),
                         edge_policy="bounded_DA3_edge_continuation" if args.bounded_edge else "strict",
                         edge_limit_px=EDGE_LIMIT_PX if args.bounded_edge else 0.,
-                        exact_interior=args.exact_interior)
+                        exact_interior=args.exact_interior, matched_support_da2=args.matched_support_da2)
     if receipt.exists():
         existing = read_json(receipt)
         if (existing["inputs"] == fingerprints and existing["artifacts"] == artifact_paths("align", scene)
@@ -432,7 +459,7 @@ def align(args):
 
     if not torch.cuda.is_available():
         raise RuntimeError("Native MAtCha chart alignment needs CUDA")
-    provider = NativeDepthProvider(da3, log, args.bounded_edge, args.exact_interior)
+    provider = NativeDepthProvider(da3, log, args.bounded_edge, args.exact_interior, args.matched_support_da2)
     overlay = replacement_pointmap(pointmap.get_pointmap_from_sfm_data_with_depthanything, provider)
     command = [str(entry), "--source_path", str(scene), "--mast3r_scene", str(scene),
                "--output_path", str(scene)]
@@ -461,7 +488,11 @@ def main():
                         help="Diagnostic: continue only valid DA3 boundary samples within 2 pixels")
     parser.add_argument("--exact-interior", action="store_true",
                         help="Enumerate projected depth cells only for interior fixed-point failures")
+    parser.add_argument("--matched-support-da2", action="store_true",
+                        help="Hybrid ablation: keep upstream DA2 only at uncertified native rays")
     args = parser.parse_args()
+    if args.bounded_edge and args.matched_support_da2:
+        parser.error("Matched support uses only in-domain verified DA3 rays")
     for key in ("repo", "source", "pilot", "out"):
         setattr(args, key, verify_path(ROOT, getattr(args, key), strict=(key != "out")))
     if (args.out in {args.repo, args.source, args.pilot}
