@@ -192,16 +192,36 @@ def inputs(r3, evidence, da3, scan):
         intervals_sha256=run['sha256'], DA3_primary_sha256=prior['npz_sha256'])
 
 
+def c4_parent(root, scan, original):
+    folder = root / f'scan{scan}'
+    receipt = verify_path(root, folder / 'manifest.json')
+    doc = surface.read(receipt)
+    source = doc['identity']
+    if (doc['scan'] != scan or doc['parent_mesh_sha256'] != original['parent_mesh_sha256']
+            or source['input_manifest_sha256'] != original['R3_inputs_sha256']
+            or source['evidence_sha256'] != original['intervals_sha256']):
+        raise ValueError(f'C4 scan{scan} does not trace to the same original and real evidence')
+    changed = surface.verified(verify_path(root, folder / 'mesh.ply'), doc['edited_mesh_sha256'])
+    meta = dict(original, original_parent_mesh_sha256=original['parent_mesh_sha256'],
+                parent_mesh_sha256=doc['edited_mesh_sha256'], c4_parent_manifest_sha256=surface.sha(receipt),
+                c4_parent_action=doc['action'])
+    return changed, meta
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('r3','evidence','da3','out'):
         parser.add_argument('--'+arg, type=Path, required=True)
+    parser.add_argument('--c4-parent', type=Path,
+                        help='Optional verified C4 scanN/manifest.json and mesh.ply parent; unchanged source evidence')
     parser.add_argument('--scan', type=int, nargs='+', choices=i2.SCAN_IDS, default=i2.SCAN_IDS)
     parser.add_argument('--threads', type=int, default=2)
     args = parser.parse_args()
     r3, evidence, da3 = [verify_path(ROOT, path) for path in (args.r3,args.evidence,args.da3)]
+    edited = verify_path(ROOT, args.c4_parent) if args.c4_parent else None
     out = verify_path(ROOT, args.out, strict=False)
-    if any(out == p or p in out.parents for p in (r3, evidence, da3)) or args.threads <= 0:
+    roots = (r3, evidence, da3, edited) if edited else (r3, evidence, da3)
+    if any(out == p or p in out.parents for p in roots) or args.threads <= 0:
         parser.error('Use a separate diagnostic directory and positive threads')
     summary = dict(stage='R4-B sampled real viability diagnostic', source='only cameras 22, 25, 28, frozen MAtCha PLY, DA3 prior',
                    qualification='No actual alternative PLY, action execution, extra real image, scan, PFM or video. '
@@ -211,8 +231,12 @@ def main():
                                max_camera_translation_m=VIRTUAL_MAX_M, min_model_fraction=MIN_PATCH_SUPPORT,
                                min_depth_gap_m=MIN_DEPTH_GAP_M, min_px_gap=MIN_VIEW_GAP_PX,
                                required_virtual_views=MIN_READABLE_VIEWS), scans={})
+    if edited:
+        summary['source'] = 'only cameras 22, 25, 28, sealed C4 child of frozen MAtCha PLY, unchanged DA3 prior'
     for scan in dict.fromkeys(args.scan):
         mesh, views, evidence_views, finite, path, meta = inputs(r3, evidence, da3, scan)
+        if edited:
+            mesh, meta = c4_parent(edited, scan, meta)
         _, scene = surface.mesh_scene(mesh, args.threads)
         with np.load(path, allow_pickle=False) as model:
             tasks, samples = scene_attempts(scene, views, evidence_views, finite, model, args.threads)
