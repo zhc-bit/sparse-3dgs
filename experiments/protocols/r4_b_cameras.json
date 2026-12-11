@@ -1,0 +1,18 @@
+{
+  "camera_model":"fixed-orientation pinhole from frozen B1 analytic renderer",
+  "focal_length_px":500.0,
+  "principal_point_px":127.5,
+  "crop_px":256,
+  "input_camera_offsets_m":[-0.06,0.0,0.06],
+  "virtual_camera_offsets_m":[-0.24,-0.16,0.16,0.24],
+  "evaluation_camera_offsets_m":[-0.13,0.0,0.13],
+  "outer_anchor_x_m":[-0.21,0.21],
+  "outer_anchor_y_m":0.12,
+  "test_offsets_px":[[-8,0],[0,-8],[0,0],[0,8],[8,0]],
+  "anchor_half_width_mm":2.0,
+  "readout_tolerance_px":1.5,
+  "candidate_depth_min_mm":5.0,
+  "novel_projection_min_px":4.0,
+  "min_novel_views":2,
+  "execution_first_hit_tolerance_mm":5.0
+}

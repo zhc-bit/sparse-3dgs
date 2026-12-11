@@ -1,0 +1,17 @@
+{
+  "registration": "Continuation-stage synthetic revision. These templates are frozen before the 12-template run. No claim of registration before earlier R4 observations.",
+  "templates": [
+    {"id":"dev_compact_hump","split":"dev","branches":["plane","bump"],"event_x":0.0,"truth":1,"expected":1},
+    {"id":"dev_bowl_dimple","split":"dev","branches":["plane","bowl"],"event_x":0.0,"truth":1,"expected":1},
+    {"id":"dev_disconnected_gap","split":"dev","branches":["plate","islands"],"event_x":0.0,"truth":1,"expected":1},
+    {"id":"dev_true_front_ribbon","split":"dev","branches":["empty","ribbon"],"event_x":0.0,"truth":1,"expected":1,"real_center":true},
+    {"id":"dev_occluded_rectangular_shelf","split":"dev","branches":["low_shelf","raised_shelf"],"event_x":0.0,"truth":0,"expected":null,"screen":"wide"},
+    {"id":"dev_photometric_only_plane","split":"dev","branches":["plane","plane"],"event_x":0.0,"truth":1,"expected":null,"appearance_only":true},
+    {"id":"ind_saddle_shoulder","split":"independent_shape","branches":["plane","saddle"],"event_x":0.06,"truth":1,"expected":1},
+    {"id":"ind_cylindrical_crest","split":"independent_shape","branches":["arch","plane"],"event_x":0.0,"truth":0,"expected":0},
+    {"id":"ind_oblique_scoring_plane","split":"independent_shape","branches":["plane","slope"],"event_x":-0.10,"truth":1,"expected":1,"real_center":true},
+    {"id":"ind_asymmetric_offset_islands","split":"independent_shape","branches":["plate","asymmetric_islands"],"event_x":0.02,"truth":1,"expected":1},
+    {"id":"ind_reject_diagonal_sliver","split":"independent_shape","branches":["diagonal_sliver","empty"],"event_x":0.0,"truth":1,"expected":1,"real_center":true},
+    {"id":"ind_hidden_wedge_and_steps","split":"independent_shape","branches":["hidden_wedge","hidden_steps"],"event_x":0.0,"truth":1,"expected":null,"screen":"wide"}
+  ]
+}
