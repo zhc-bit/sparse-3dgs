@@ -168,7 +168,7 @@ class MeshAgreement(exact.PrefixRun):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__,add_help=False)
+    parser=argparse.ArgumentParser(description=__doc__,add_help=False, allow_abbrev=False)
     parser.add_argument('--reference-run',type=Path,required=True)
     parser.add_argument('--parent-mesh',type=Path,required=True)
     parser.add_argument('--parent-mesh-sha256',required=True)
