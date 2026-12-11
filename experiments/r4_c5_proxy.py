@@ -118,8 +118,8 @@ class Proxy:
     def prepare(self, cams, render, gaussians, pipe, bg):
         import torch
 
-        if sorted(map(key, cams)) != list(VIEWS) or pipe.depth_ratio != 1.:
-            raise ValueError('Proxy requires the three native input cameras and pure median depth')
+        if sorted(map(key, cams)) != list(VIEWS) or not 0. < pipe.depth_ratio <= 1.:
+            raise ValueError('Proxy requires the three native input cameras and a positive median mixture weight')
         seen_tracks, reports, archived = set(), {}, {}
         self.cams, self.render, self.gaussians, self.pipe, self.bg = cams, render, gaussians, pipe, bg
         for cam in sorted(cams, key=key):
@@ -157,7 +157,7 @@ class Proxy:
             x, y = xy.T
             with torch.no_grad():
                 pkg = render(cam, gaussians, pipe, bg)
-                z = pkg['surf_depth'][0,y,x].detach().cpu().numpy()
+                z = self.median_depth(pkg, pipe.depth_ratio)[0,y,x].detach().cpu().numpy()
                 alpha = pkg['rend_alpha'][0,y,x].detach().cpu().numpy()
             hit = np.isfinite(z) & (z > 0) & np.isfinite(alpha) & (alpha >= POLICY['alpha_min'])
             kinds = np.full(len(ii), -1)
@@ -189,6 +189,12 @@ class Proxy:
         self.stage.put(self.out/'initial-events.json',dict(all_tracks=reports,selected=self.before))
         self.apply = self.arm == 'proxy' and any(rows['total'] for name,rows in self.before.items() if name.endswith('active_near'))
 
+    @staticmethod
+    def median_depth(maps, ratio):
+        # The upstream ordinary loss sees its unchanged mixed depth. Recover
+        # the median only for these separately audited real-ray terms.
+        return (maps['surf_depth'] - (1. - ratio) * maps['rend_depth']) / ratio
+
     def loss(self, cam, maps, loss):
         import torch
 
@@ -200,7 +206,7 @@ class Proxy:
             ev = self.events[camera,label]
             if not len(ev['x']):
                 continue
-            z = maps['surf_depth'][0,ev['y'],ev['x']]
+            z = self.median_depth(maps, self.pipe.depth_ratio)[0,ev['y'],ev['x']]
             alpha = maps['rend_alpha'][0,ev['y'],ev['x']]
             hit = torch.isfinite(z) & (z > 0)
             known_z = torch.where(hit,z,ev['lo'])
@@ -221,7 +227,7 @@ class Proxy:
                 pkg = self.render(cam,self.gaussians,self.pipe,self.bg)
             for label in ('active_near','protected'):
                 ev = self.events[camera,label]
-                z = pkg['surf_depth'][0,ev['y'],ev['x']].cpu().numpy()
+                z = self.median_depth(pkg, self.pipe.depth_ratio)[0,ev['y'],ev['x']].cpu().numpy()
                 alpha = pkg['rend_alpha'][0,ev['y'],ev['x']].cpu().numpy()
                 lo, hi = ev['lo'].cpu().numpy(),ev['hi'].cpu().numpy()
                 after[f'{camera}/{label}'] = summarize(z,alpha,lo,hi)
