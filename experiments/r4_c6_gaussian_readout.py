@@ -73,7 +73,7 @@ def raster_self_check(torch):
     depth = float(median[iy, ix])
     if (ix, iy) != (17, 9) or float(alpha[iy, ix]) < ALPHA_MIN or abs(depth - 1.2) > 2e-4:
         raise ValueError(f"GPU calibration check failed: pixel {(ix, iy)}, optical z {depth}")
-    return {"peak_pixel": [ix, iy], "optical_z_m": depth}
+    return {"peak_pixel": [int(ix), int(iy)], "optical_z_m": depth}
 
 
 def run(args):
