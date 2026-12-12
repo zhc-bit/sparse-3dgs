@@ -2,7 +2,7 @@
 Do not match physical actions by index across different surface parents.
 """
 from .r11_probe import evaluate
-from .r11_pair import test_joint
+from .r11_pair import test_joint,GATES
 from .r12_seams import item,topology,end_table,chunks,SIZES
 from pathlib import Path
 from types import SimpleNamespace
