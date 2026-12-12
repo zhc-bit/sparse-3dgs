@@ -52,7 +52,7 @@ def setup(n):
         sha=s.write_arm(mesh,path,folder/name,mask)
         ids=np.flatnonzero(np.isin(order,remove))
         records[name]=dict(sha=sha,ids=remove.tolist(),area=float(areas[ids].sum()))
-    sites=np.array([t['world_m'] for t in s.read(R5/'B-census'/key/'tasks.json')['tasks']])
+    sites=np.array([t['world_m'] for group in s.read(R5/'B-census'/key/'tasks.json')['strata'].values() for t in group['tasks']])
     i3=[]
     for cid in (22,25,28):
         fn=R4/'c4-surface/i3-matched'/key/'ray-maps'/f'view{cid}.npz'
