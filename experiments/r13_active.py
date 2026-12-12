@@ -2,6 +2,7 @@
 Prior labels, test geometry and image scores are not used to select a trajectory.
 """
 from .r13_policy import *
+from .r11_probe import whole
 from .r12_reader import pattern,correspondence,correlate,render,long
 from .r12_unmix import compare,sample
 from .r13_scale import isolated,bind,safe
@@ -135,7 +136,7 @@ def catalog(n,rank):
     return records,inputs
 def evaluate2(n,rank):
     torch.set_num_threads(2);cv2.setNumThreads(1);t=time.monotonic()
-    d=folder('R13')/'13D'/f'scan{n}'/f'rank{rank}';d.mkdir(parents=True,exist_ok=True)
+    d=folder('R13')/'13D2'/f'scan{n}'/f'rank{rank}';d.mkdir(parents=True,exist_ok=True)
     if (d/'sealed.json').exists():raise FileExistsError(d)
     cases,h=catalog(n,rank)
     v.write(d/'planned.json',dict(source=h,cases={k:v0 for k,v0,_,_,_ in cases},code=io.sha(Path(__file__))))
