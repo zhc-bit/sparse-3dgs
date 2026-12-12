@@ -43,7 +43,7 @@ def render(s,edit,cams):
 def pattern(n,task,z):
     w,L=task['w'],task['L'];c=task['camera']
     a,b=np.indices((w,L))
-    rng=np.random.default_rng(170310+task['ix'])
+    rng=np.random.default_rng(170310+task.get('root_id',task['ix']))
     g=gaussian_filter(rng.standard_normal((w,L)),.9)
     texture=np.clip(.5+.21*(g-g.mean())/max(g.std(),.001),.05,.95)
     stripes=.5+.37*np.cos(2*np.pi*(b+.5)/6.)
