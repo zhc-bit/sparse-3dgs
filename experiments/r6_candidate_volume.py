@@ -104,7 +104,7 @@ def guard_g(before,after):
 class Gaussian:
     fields=('_xyz','_features_dc','_features_rest','_scaling','_rotation','_opacity')
 
-    def __init__(self,a,checkpoint,views,obs):
+    def __init__(self,a,checkpoint,views,obs,scan):
         import torch
         runtime=root(a.r4/'c4-surface/prefix/runtime')
         rev=subprocess.check_output(['git','-C',str(a.official),'rev-parse','HEAD'],text=True).strip()
@@ -127,8 +127,10 @@ class Gaussian:
         self.pc.active_sh_degree=int(state[0])
         self.arrays={key:val.detach() for key,val in zip(self.fields,state[1:7])}
         self.centers=self.arrays['_xyz'].cpu().numpy().astype(float)
+        self.mip=None
         self.reset()
         self.views=views
+        self.build_native(a,scan)
         self.cal={c:camera.calibrated_camera(views[c],torch,256,256) for c in VIEWS}
         self.bounds={}
         for c in VIEWS:
@@ -140,7 +142,74 @@ class Gaussian:
             raise ValueError('Zero action failed at 256')
         self.zero=z
 
+    def build_native(self,a,scan):
+        # The official checkpoint tuple omits MIP. Recreate it just as a resumed trainer does.
+        from scene.colmap_loader import read_extrinsics_binary,read_intrinsics_binary
+        from scene.dataset_readers import readColmapCameras
+        from utils.camera_utils import loadCam
+        site=root(a.r3/'e2'/f'scan{scan}')
+        cfg=camera.model_config(root(site/'models/shared_native/cfg_args'))
+        native=root(site/'native')
+        source=surface.read(root(native/'round2-sfm.json'))['artifacts']
+        def checked(name):
+            return str(surface.verified(root(native/name),source[name]))
+        e=read_extrinsics_binary(checked('sparse/0/images.bin'))
+        k=read_intrinsics_binary(checked('sparse/0/cameras.bin'))
+        frames={}
+        for c in VIEWS:
+            selected={i:cam for i,cam in e.items() if int(Path(cam.name).stem)==c}
+            checked(f'images/{c:06d}.png')
+            info,=readColmapCameras(selected,k,str(root(native/cfg.images)))
+            frames[c]=loadCam(cfg,c,info,1.)
+        self.native=frames
+        protocol=surface.read(root(a.r4/'replay-optimizer'/f'scan{scan}'/'protocol.json'))
+        use='--use_mip_filter' in protocol['argv']
+        if use:
+            self.pc.set_mip_filter(True)
+            with self.torch.no_grad():
+                self.pc.compute_mip_filter(cameras=list(self.native.values()))
+            self.mip=self.pc.mip_filter.detach().clone()
+        track=prefix.base.Proxy(a.r3,a.evidence,scan,a.out,'measure')
+        self.native_bounds={}
+        self.native_parent={}
+        baseline=root(a.r4/'c4-surface/c5-prefix'/f'scan{scan}'/'measure')
+        receipt=surface.read(root(baseline/'complete.json'))
+        fixed=surface.verified(root(baseline/'fixed-input-events.npz'),receipt['fixed_events_sha256'])
+        replay=[]
+        with np.load(fixed,allow_pickle=False) as archive:
+            for c,cam in frames.items():
+                rows,xy,lo,hi=prefix.guarded_rays(cam,track.data[c])
+                self.native_bounds[c]=(xy,prefix.bounds_map(rows,xy,lo,hi,cam.image_width,cam.image_height))
+                p=self.one(cam,self.native_bounds[c][1])
+                for group in ('active_near','protected'):
+                    key=f'{c}_{group}_'
+                    x,y=archive[key+'xy'].T
+                    if len(x):
+                        replay.extend([abs(p['front'][y,x]-archive[key+'parent_lower_mass']).max(),
+                                       abs(p['front'][y,x]+p['band'][y,x]-archive[key+'parent_upper_mass']).max()])
+                self.native_parent[c]=self.compact(p,xy)
+        self.native_audit=dict(use_mip=use,max_prefix_replay_error=max(replay,default=0.),
+                               total=sum(len(xy) for xy,_ in self.native_bounds.values()))
+        if self.native_audit['max_prefix_replay_error']>5.e-6:
+            raise ValueError('Parent does not replay the A0 prefix mass: '+str(self.native_audit))
+
+    def compact(self,pkg,xy):
+        for key in ('front','band'):
+            pkg[key]=pkg[key][xy[:,1],xy[:,0]]
+        return pkg
+
+    def native_guard(self):
+        after={c:self.compact(self.one(self.native[c],bound),xy) for c,(xy,bound) in self.native_bounds.items()}
+        result=guard_g(self.native_parent,after)
+        result['pass_native_prefix']=result.pop('pass_work_prefix')
+        result['max_rgb']=max(float(np.abs(after[c]['rgb']-self.native_parent[c]['rgb']).max()) for c in VIEWS)
+        result['max_alpha']=max(float(np.abs(after[c]['alpha']-self.native_parent[c]['alpha']).max()) for c in VIEWS)
+        result['passes']=result['pass_native_prefix'] and result['max_rgb']<=.15 and result['max_alpha']<=.10
+        return result
+
     def reset(self):
+        if self.mip is not None:
+            self.pc.mip_filter=self.mip
         for key,value in self.arrays.items():
             setattr(self.pc,key,value)
 
@@ -165,6 +234,10 @@ class Gaussian:
                 merged=raw.clone()
                 merged[rows]=changed
             setattr(self.pc,key,merged)
+        if idx is None and self.mip is not None:
+            with torch.no_grad():
+                self.pc.compute_mip_filter(cameras=list(self.native.values()))
+            self.pc.mip_filter[:len(self.mip)]=self.mip
 
     def one(self,cam,bounds=None):
         with self.torch.no_grad():
@@ -197,6 +270,7 @@ class Gaussian:
         try:
             values=self.capture()
             guard=guard_g(self.parent,values)
+            guard['native']=self.native_guard()
         finally:
             self.reset()
         guard.update(delta_sha256=surface.sha(path),
@@ -239,7 +313,7 @@ class Source:
         write(self.folder/'identity.json',self.identity)
         self.mesh,self.scene=surface.mesh_scene(self.ply,a.threads)
         self.verts,self.faces=np.asarray(self.mesh.vertices),np.asarray(self.mesh.triangles)
-        self.G=Gaussian(a,self.checkpoint,views,obs)
+        self.G=Gaussian(a,self.checkpoint,views,obs,scan)
         self.M={}
         self.recast={}
         for c in VIEWS:
@@ -256,7 +330,7 @@ class Source:
                                              new_face=int(self.M[c]['face'][y,x]),depth_m=z,
                                              shift_m=np.linalg.norm(world-task['world_m']))
         self.identity.update(working_prefix_library_sha=self.G.library,n_gaussians=len(self.G.centers),
-                             zero_action=self.G.zero,registered=len(self.tasks))
+                             zero_action=self.G.zero,native_audit=self.G.native_audit,registered=len(self.tasks))
         write(self.folder/'identity.json',self.identity)
         write(self.folder/'recast.json',self.recast)
         surface.npz_atomic(self.folder/'parent-work.npz',**{f'{c}_{key}':val for c in VIEWS
@@ -541,6 +615,8 @@ def check_cone(s,t):
         failures.append('unresolved_existing_input_visibility')
     if not gcheck['pass_work_prefix']:
         failures.append('work_prefix_violation')
+    if not gcheck['native']['passes']:
+        failures.append('native_appearance_or_prefix_violation')
     if gcheck['depth_changed'] or gcheck['rgb_changed']:
         failures.append('input_render_changed')
     if dist.min()<.005:

@@ -400,7 +400,9 @@ def try_slot(s,plan,folder,action,value):
                           s.G.parent[c]['z'][local[:,1],local[:,0]])>.005
             result.update(gaussian_rows=len(edits['idx']),gaussian_guard=g,
                           shared_changed_pixels=int((changed_depth & changed_g).sum()),exported=True,
-                          rollback=g['rollback_rows_shared'],protected=m['pass_M'] and g['pass_work_prefix'])
+                          rollback=g['rollback_rows_shared'],protected=m['pass_M'] and g['pass_work_prefix'] and g['native']['passes'])
+            if not g['native']['passes']:
+                fail.append('native_appearance_or_prefix_violation')
             if not g['pass_work_prefix']:
                 fail.append('measured_gaussian_replay')
             if not np.any(changed_depth&changed_g):
