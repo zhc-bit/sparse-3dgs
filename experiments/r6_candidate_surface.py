@@ -133,7 +133,7 @@ def point_on_parent(s,t):
         x,y=np.rint(uv[i]).astype(int)
         if not (0<=x<256 and 0<=y<256 and np.max(np.abs(uv[i]-[x,y]))<1e-5):
             return dict(plan,abort='noninteger_input_evidence')
-        xy,_,_=vol.interval_map(obs)
+        xy,_=s.G.bounds[c]
         j=np.flatnonzero((xy==[x,y]).all(1))
         if not len(j):
             return dict(plan,abort='ambiguous_pixel_interval')

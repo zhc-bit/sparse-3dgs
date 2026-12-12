@@ -67,14 +67,29 @@ def begin(argv=None):
 
 
 def interval_map(obs):
-    # Merge only mutually compatible measurements at the identical 256 work pixel.
+    # A fractional measured correspondence cannot be pasted onto the nearest
+    # renderer pixel. Recompute the optical interval on that pixel's own ray,
+    # retaining all its original observations and their 1.5-pixel boxes.
     xy=np.rint(obs['anchor_uv']).astype(int)
-    keep=(obs['status']==0) & inside(xy) & (np.abs(obs['anchor_uv']-xy).max(1)<1.e-5)
+    keep=(obs['status']==0)&inside(xy)
+    side=obs['anchor_sides'].astype(bool)
     lo=np.zeros(65536)
     hi=np.full(65536,np.inf)
-    keys=xy[keep,1]*256+xy[keep,0]
-    np.maximum.at(lo,keys,obs['lower_z_m'][keep])
-    np.minimum.at(hi,keys,obs['upper_z_m'][keep])
+    R=obs['w2c'][:3,:3]
+    origin=np.linalg.solve(R,-obs['w2c'][:3,3])
+    for bits in ((True,False),(False,True),(True,True)):
+        present=np.asarray(bits)
+        rows=np.flatnonzero(keep&(side==present).all(1))
+        if not len(rows):
+            continue
+        obsxy=np.concatenate((obs['anchor_uv'][rows,None],obs['anchor_side_uv'][rows][:,present]),axis=1)
+        K=np.concatenate((obs['K'][None],obs['side_K'][present]))
+        T=np.concatenate((obs['w2c'][None],obs['side_w2c'][present]))
+        directions=np.c_[xy[rows],np.ones(len(rows))]@np.linalg.inv(obs['K']).T@np.linalg.inv(R).T
+        low,high,good=prefix.base.rays_to_intervals(origin,directions,obsxy,K,T)
+        keys=xy[rows[good],1]*256+xy[rows[good],0]
+        np.maximum.at(lo,keys,low[good])
+        np.minimum.at(hi,keys,high[good])
     valid=(lo>0)&np.isfinite(hi)&(hi>=lo)
     selected=np.flatnonzero(valid)
     return np.c_[selected%256,selected//256],lo[valid],hi[valid]
@@ -139,7 +154,7 @@ class Gaussian:
         self.parent=self.capture()
         z=guard_g(self.parent,self.capture())
         if not z['rays'] or z['depth_changed'] or z['alpha_changed'] or z['rgb_changed'] or not z['pass_work_prefix']:
-            raise ValueError('Zero action failed at 256')
+            raise ValueError('Zero action failed at 256: '+str(z))
         self.zero=z
 
     def build_native(self,a,scan):
