@@ -18,7 +18,7 @@ from . import dtu_knn_cuda as gpu
 def ptx(cache,torch):
     import os,ctypes as c,hashlib
     cuda=Path(os.environ['R2'])/'cuda118'
-    nv=c.CDLL(str(next((cuda/'lib64').glob('libnvrtc.so*'))))
+    nv=c.CDLL(str(next((cuda/'lib').glob('libnvrtc.so*'))))
     arch='compute_%s%s'%torch.cuda.get_device_capability()
     opts=(c.c_char_p*2)(b'--fmad=false',('--gpu-architecture='+arch).encode())
     def check(status):
@@ -154,6 +154,7 @@ def main():
 
 if __name__=='__main__':
     main()
+
 
 
 
