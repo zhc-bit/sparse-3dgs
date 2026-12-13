@@ -12,7 +12,7 @@ def frame(n,stage,key):
     return io.verified(d/key,q['files'][key])
 def choices(n):
     with open(frame(n,'31A1','choices.csv')) as f:a=list(csv.DictReader(f))
-    decisions={k:sorted([int(x['view']) for x in a if x['region']=='all' and x['score']==k and int(x['rank'])<=4])
+    decisions={k:sorted([int(x['view']) for x in a if x['region']=='all' and x['score']==k and int(x['rank'])<4])
                   for k in ('expected','coverage')}
     assert all(len(v)==4 for v in decisions.values())
     return decisions,sorted(set(sum(decisions.values(),[])))
