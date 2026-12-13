@@ -65,7 +65,7 @@ def profile(C,c,d,radius,tilt,step=4096):
             var=(Q.square().sum(2)-Q.sum(2).square()/den).clamp_min(0)
             rho=(Q*ref[None]).sum(2)/(power*var+den.square()).sqrt()
             vals.append(torch.where(vis[None],rho.clamp(-1.,1.),-2.))
-        records.append(torch.cat(vals,0).half());counts.append(count.byte())
+        records.append(torch.cat(vals,0).float());counts.append(count.byte())
     out=torch.cat(records,1).reshape(-1,*z.shape)
     assert out.shape[0]==97 and torch.isfinite(out).all()
     return out,torch.cat(counts).reshape_as(z)
