@@ -23,6 +23,7 @@ def close():
     for x in compare:jobs.extend(x+y for y in ['build','replay','weak','seal','score23'])
     assert int((r/'meta/20D4.rc').read_text())==1
     for a in jobs:rc(r/'meta'/(a+'.rc'))
+    assert int((r/'meta/verify20.rc').read_text())==1
     groups={};banks={}
     def collect(name,stage,p):
         for x in rows(p):groups.setdefault(name,[]).append(dict(x,phase=stage))
@@ -35,7 +36,7 @@ def close():
             for k,h in q['files'].items():io.verified(d/k,h)
             manifests[stage]=io.sha(d/'sealed.json')
             record('stages',scan=n,phase=stage,seconds=q.get('seconds'),code=q['code'],sha=manifests[stage])
-            for k in list(q['files'])+(['profiles.csv'] if stage=='20A' else []):
+            for k in q['files']:
                 if k.endswith('.csv'):collect(k[:-4],stage,d/k)
             if stage=='20B':assert q['source']==manifests['20A']
             if stage=='20C1':assert q['bank']==banks['20B'] and q['parent']==manifests['20B']
