@@ -2,6 +2,7 @@
 Each component is an actual Gaussian parameter. No evaluation data in this module.
 """
 from .r23_route import *
+from .r23_correct import readfile
 SOURCES={'original':'23C2','adjusted':'23C4b'}
 POLICIES={'original':'23C1','adjusted':'23C4a'}
 CODES=tuple('b'+format(i,'03b') for i in range(8))+('transport','local','thin')
