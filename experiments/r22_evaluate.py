@@ -89,7 +89,7 @@ def run(n,out,src):
     lock=io.read(root/src/f'scan{n}'/'sealed.json');b=lock['stage']
     par=root/b/f'scan{n}'/'sealed.json';reg=io.read(par);w=charts(n,'full',b)
     assert lock['bank']==bank and lock['source']==io.sha(par)
-    assert reg['code']==io.sha(Path(__file__).with_name('r22_surfel.py'))
+    assert reg.get('surfel',reg['code'])==io.sha(Path(__file__).with_name('r22_surfel.py'))
     R,A,Y,P,meta,sides,keep=external(n,d);data={};rgb=[];files={}
     for key,rule in reg['states'].items():
         if not key.startswith('full_'):continue
