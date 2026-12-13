@@ -7,7 +7,7 @@ from .r32_sources import *
 from .r22_gauge import setup
 from .r22_front import base,baseline
 
-def apply(model,api,trip,side,box=False,query=None,native=False):
+def apply(model,api,trip,side,box=False,query=None,native=False,anchor=None):
     K,E,photos,hashes=trip
     h=side if box else (side*3//4)
     b=len(E);assert b in (2,3) and len(photos)==b
@@ -20,7 +20,8 @@ def apply(model,api,trip,side,box=False,query=None,native=False):
         photos=photos+[x];orig=np.concatenate([orig,k[None]])
     marks={}
     def normalize(ext):
-        first=1 if b==3 else 0
+        first=(1 if b==3 else 0) if anchor is None else anchor
+        assert 0<=first<b
         r=ext@api.affine_inverse(ext[:,first:first+1])
         c=api.affine_inverse(r[:,:b])[...,:3,3]
         length=(c[:,:,None]-c[:,None,:]).norm(dim=-1).flatten(1).amax(1)
