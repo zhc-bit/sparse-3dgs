@@ -5,7 +5,7 @@ using forward renders under the identical target cameras. Camera commands only s
 from .r29_observe import *
 from .r27_match import colorat,inside
 from .r23_sweep import xy,sampler
-from .r28_tracks import geom28
+from .r28_fit import geom28
 from .r25_tracks import picture
 
 def lift2(x,p):return torch.stack([sampler(v,p.contiguous()) for v in x.unbind(-1)],-1)
