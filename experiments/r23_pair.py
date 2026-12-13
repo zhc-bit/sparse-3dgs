@@ -37,7 +37,7 @@ def assess(n,out,source,actions,cn,rv):
                 oracle=u if pickcam[u]['gain']>=pickcam[v]['gain'] else v
                 mx=pickcam[oracle]['gain'];zero=max(mx,0.)
                 for k in (u,v):
-                    actual.append(dict(**meta,pair=j,cam=k,**{b:float(ratings[k][b]) for b in METHODS},
+                    actual.append(dict(**meta,pair=j,cam=k,**{'pred_'+b:float(ratings[k][b]) for b in METHODS},
                         similarity=float(self_cmp[k]['cos']),move=float(obs[k]['motion']),accepted=int(obs[k]['accepted']),
                         real_mae=float(obs[k]['mae']),reverse_gain=rev[k]['gain'],**pickcam[k]))
                 group={}
