@@ -36,7 +36,7 @@ def compressed(obs):
     keep=(count==3)&(span>torch.maximum(close*3,close+1.))
     fused=torch.where(keep[...,None],best,avg)
     return dict(mean=(avg,count>0),paired=(fused,count>=2),close=close,span=span,count=count)
-def stages(n,i,s,K,E,base):
+def stages(n,i,s,K,E,base,bounds=None):
     g=xy(H,W);x=base[i];r=[]
     for j in range(3):
         if j==i:continue
@@ -45,9 +45,10 @@ def stages(n,i,s,K,E,base):
         Q=transform(K[i],E[i],K[k],E[k],H,W)
         obs=x[j];f=compressed(obs)
         span=f['span'];nd=f['count'];close=f['close']
-        # Estimate how much of the 700->1100 correction is copied by the correspondence.
+        # Keys 700/900/1100 denote low/central/high slots in the adaptive run.
+        lo,hi=(.7,1.1) if bounds is None else (bounds[i,j][0],bounds[i,j][2])
         q0,q2=obs[700][0],obs[1100][0]
-        dh=warp(P,torch.full_like(g[...,0],1.1))[0]-warp(P,torch.full_like(g[...,0],.7))[0]
+        dh=warp(P,torch.full_like(g[...,0],hi))[0]-warp(P,torch.full_like(g[...,0],lo))[0]
         drift=((q2-q0)*dh).sum(-1)/dh.square().sum(-1).clamp_min(.01)
         drift=torch.where(obs[700][1]&obs[1100][1],drift,999.)
         aux={'close':close.clamp_max(999.),'span':span,'nd':nd.to(torch.uint8),'follow':drift}
