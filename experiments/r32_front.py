@@ -7,12 +7,13 @@ from .r32_sources import *
 from .r22_gauge import setup
 from .r22_front import base,baseline
 
-def apply(model,api,trip,side,box=False,query=None,native=False,anchor=None):
+def apply(model,api,trip,side,box=False,query=None,native=False,anchor=None,source_hw=None):
     K,E,photos,hashes=trip
     h=side if box else (side*3//4)
     b=len(E);assert b in (2,3) and len(photos)==b
     assert (not native) or (b==3 and query is None)
-    orig=np.diag([side/(1200 if box else 1600),h/1200,1.])@K
+    sh,sw=(1200,1200 if box else 1600) if source_hw is None else source_hw
+    orig=np.diag([side/sw,h/sh,1.])@K
     if query is not None:
         k,e,x=query
         assert x.shape==(h,side,3) and x.dtype==np.uint8
