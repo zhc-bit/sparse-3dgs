@@ -106,7 +106,7 @@ def archive(ver):
                 assert bank==io.read(r/'6F31C3'/'frozen.json')[scan]
                 for v in bank.values():check(Path(v['path']),v['sha'])
                 for x in rows(d/'states.csv'):
-                    a=q['states'][x['tag']];assert a['state']==x['state'] and a['state']==q['states'][a['canonical']]['state']
+                    a=q['states'][x['arm']];assert a['state']==x['state'] and a['state']==q['states'][a['canonical']]['state']
                     assert a['state']==a['restore'] if not a['passed'] else not a['rejected']
             if s=='31C4a':
                 assert q['mesh']==banks['31C3']
@@ -141,7 +141,7 @@ def archive(ver):
     counts=dict(stages=96,formal=104,summary=30,field=30,A1_cameras=64,A1_choices=640,A2_records=200,
            B1_counts=192,B2_states=896,B3_pairs=7168,B4_states=768,B5_pairs=6144,B6_states=240,B7_pairs=2880,B8_states=424,B9_pairs=5088,
            C1_arms=64,C2a_arms=40,C1Eval_pair=2808,C2aEval_pair=1872,C1Eval_rgb=288,C2aEval_rgb=192,
-           C3_states=120,C4a_repeat=36,C4a_pair=9360,C4a_rgb=480,C4a_events=4800,C5_formal=120,D1_samples=224,D2_records=504,D3_states=928,D4_images=3712,D4_pairs=11136)
+           C3_states=120,C4a_repeat=36,C4a_pair=9360,C4a_rgb=480,C4a_events=4800,C5_formal=120,D1_samples=232,D2_records=522,D3_states=928,D4_images=3712,D4_pairs=11136)
     assert runs==104
     print('OBSERVED',[(k,len(v)) for k,v in D.items()],flush=True)
     for name,c in counts.items():assert len(D[name])==c,(name,c,len(D[name]))
