@@ -58,7 +58,7 @@ def predict(n,ids,size,scale,normal,model,api,torch):
         y=x.clone()
         y[...,:3,3]=x[...,:3,3]/L[:,None,None]
         return y
-    def align(prediction,extrinsics,intrinsics,*args,**kwargs):
+    def align(extrinsics,intrinsics,prediction,*args,**kwargs):
         e=extrinsics.cpu().numpy()
         factor=baseline(prediction.extrinsics)/baseline(e)
         prediction.intrinsics=intrinsics.cpu().numpy()
@@ -71,7 +71,7 @@ def predict(n,ids,size,scale,normal,model,api,torch):
         s.enter_context(torch.inference_mode())
         s.enter_context(patch.object(model,'output_processor',side_effect=capture))
         if len(ids)==2:
-            s.enter_context(patch.object(model,'_align_to_input_extrinsics',side_effect=align))
+            s.enter_context(patch.object(model,'_align_to_input_extrinsics_intrinsics',side_effect=align))
             if normal:s.enter_context(patch.object(model,'_normalize_extrinsics',side_effect=norm))
         p=model.inference(paths,extrinsics=E.copy(),intrinsics=K.copy(),align_to_input_ext_scale=True,
             infer_gs=False,use_ray_pose=False,ref_view_strategy=base.REF_VIEW,process_res=size,
