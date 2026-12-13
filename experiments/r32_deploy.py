@@ -17,7 +17,7 @@ def adjoint(camera,parent,B,failed):
     with torch.enable_grad():
         pigment=B[3].detach().clone().requires_grad_(True)
         trial=fuse([parent,(*B[:3],pigment,B[4])])
-        y=draw(camera,trial)['rgb']
+        y=draw(camera,*trial)['rgb']
         val=torch.autograd.grad(y,pigment,failed.float()[...,None].expand_as(y).contiguous())[0]
         assert torch.isfinite(val).all()
         return val.abs().amax(-1)>1.e-9
