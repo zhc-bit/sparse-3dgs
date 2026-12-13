@@ -72,9 +72,12 @@ if __name__=='__main__':
         else:
             names=[k for k in scene26(n,a.src)['Z'] if k not in ('std','half')]
             assert set(names)==set("constant color depth guide shifted lowonly highonly matched toflat guideequal onanchor offanchor attenuate combined".split())
-            # offanchor is exactly the existing fieldinit; compare it bitwise at initialization instead of repeating training.
-            u=scene26(n,a.src)['Z']['offanchor'];v=scene26(n,'26A2')['Z']['transfer']
-            np.testing.assert_allclose(u,v,atol=1.e-7,rtol=0.)
-            names.remove('offanchor')
+            # In crop coverage or on a photo anchor, the states must agree. Else half is retained here, not zero.
+            u=scene26(n,a.src)['Z'];v=scene26(n,'26A2')['Z']
+            with np.load(verified26(n,a.src,'effects.npz')) as p:shared=p['valid']|p['gate']
+            np.testing.assert_array_equal(u['offanchor'][shared],v['transfer'][shared])
+            np.testing.assert_array_equal(u['offanchor'][~shared],v['half'][~shared])
+            np.testing.assert_array_equal(v['transfer'][~shared],v['std'][~shared])
+            print("DISTINCT",n,int((u['offanchor']!=v['transfer']).sum()),int((~shared).sum()),flush=True)
             TASKS.update({k:(k,None) for k in names})
             run(n,a.out,a.src,names)
