@@ -81,9 +81,10 @@ def close():
             if not src.is_file() or src.is_symlink() or r not in src.resolve().parents:continue
             if src.suffix in ('.ply','.npz','.npy','.png'):
                 big.append(dict(path=str(src.relative_to(r)),bytes=src.stat().st_size,sha256=io.sha(src)))
-            elif src.suffix in ('.csv','.json','.log','.sh','.rc','.sha256','.txt','.py','.bundle','.pid','.md','.yaml'):
+            elif src.suffix in ('.csv','.json','.log','.sh','.rc','.sha256','.txt','.py','.bundle','.pid','.md','.yaml','.ptx'):
                 pack.append(src)
-    table(out/'on_disk.csv',big)
+    if big:table(out/'on_disk.csv',big)
+    else:(out/'on_disk.csv').write_text('path,bytes,sha256\n')
     status=dict(**stats,omitted_large_files=len(big),
                 large_inventory=io.sha(out/'on_disk.csv'),utc=datetime.now(timezone.utc).isoformat(),code=io.sha(Path(__file__)))
     io.put(out/'verified.json',status)
