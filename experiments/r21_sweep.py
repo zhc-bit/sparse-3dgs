@@ -9,8 +9,10 @@ PAIRS=[(a,b) for a in range(3) for b in range(3) if a!=b]
 FACES=['whole','inner','outer','near_inner']
 FIELDS=['count','contrast','zero','best','move','local','far','signedfar']
 def gray(v):
+    assert v['I'].shape[:2]==(1,3) and v['I'].shape[2:]==v['Z'].shape
+    I=v['I'][0]
     return dict(Z=v['Z'].float(),C=v['C'].double(),P=v['P'].double(),
-        G=(v['I'][0]*.299+v['I'][1]*.587+v['I'][2]*.114-128.).contiguous())
+        G=(I[0]*.299+I[1]*.587+I[2]*.114-128.).contiguous())
 def sample(G,x,y):
     h,w=G.shape;shape=x.shape
     uv=torch.stack([(x+.5)*(2./w)-1.,(y+.5)*(2./h)-1.],-1)
