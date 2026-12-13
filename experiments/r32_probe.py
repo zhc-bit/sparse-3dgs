@@ -88,17 +88,19 @@ def trace32(n,src,stage,net,test,initial):
             true,good=recover(P,z[i],y)
             align=ok&good&(dep>.1)
             reproj=warp(P,true)[0];pred=center+tangent*y[...,None]
-            assert align.sum()>100 and (reproj-pred).norm(dim=-1)[align].median()<.001
-            med=lambda r:float(r[ok].median())
+            # Empty support is a measurement, never manufacture a match.
+            count=int(align.sum());readable=count>100
+            if count:assert (reproj-pred).norm(dim=-1)[align].median()<.001
+            med=lambda r:float(r[align].median()) if readable else None
             torch.cuda.synchronize()
-            row=dict(scan=n,i=i,j=j,key=key,N=h*w,valid=int(valid.sum()),ok=int(ok.sum()),med=med(y),mag=med(abs(y)),
+            row=dict(scan=n,i=i,j=j,key=key,N=h*w,valid=int(valid.sum()),ok=int(ok.sum()),aligned=count,readable=int(readable),med=med(y),mag=med(abs(y)),
                 epi=med(err),median_z=med(true),sens=med(sense),seconds=time.monotonic()-t1,
                 max_mm=max(errors),repeat=float(dx) if key=='again' else 0.)
-            reports.append(row);bank[key+'_q']=arr(q);bank[key+'_m']=arr(valid)
+            reports.append(row);bank[key+'_q']=arr(q);bank[key+'_m']=arr(valid&readable)
         archive(d,files,f,**bank)
         io.put(done,dict(ctx=ctx,sha=files[name],rows=reports));files[done.name]=io.sha(done)
         rows.extend(reports);table(d/'probes.csv',rows)
-        print('PROBE',n,i,j,[round(x['med'],2) for x in reports],round(time.monotonic()-t,2),flush=True)
+        print('PROBE',n,i,j,[round(x['med'],2) if x['med'] is not None else 'EMPTY' for x in reports],round(time.monotonic()-t,2),flush=True)
     table(d/'probes.csv',rows);assert len(rows)==6*len(PROBES)
     finish(n,stage,d,files,__file__,inputs=src,source=ref,model=SHA,init=initial,test=test,
            seconds=time.monotonic()-t,peak=torch.cuda.max_memory_allocated())
