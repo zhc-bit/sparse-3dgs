@@ -4,7 +4,7 @@ from .r17_evaluate import select
 @torch.no_grad()
 def run(n):
     torch.set_num_threads(2);t=time.monotonic()
-    r=folder('R17');d=r/'17D2'/f'scan{n}';d.mkdir(parents=True,exist_ok=True)
+    r=folder('R17');d=r/'17D2R'/f'scan{n}';d.mkdir(parents=True,exist_ok=True)
     if (d/'sealed.json').exists():raise FileExistsError(d)
     obs,plane,cloud,refs,sig=loadref(n)
     engine=Engine('cuda',d).fit(cloud)
@@ -34,6 +34,7 @@ def run(n):
       peak=torch.cuda.max_memory_allocated(),seconds=time.monotonic()-t))
     print('DONE',n,len(rows),sum(q['queries'] for q in validation),round(time.monotonic()-t,2),flush=True)
 def measure(n,d,engine,X,wt,S,refs,obs,plane,cloud):
+    t=time.monotonic()
     bary=np.array([[2,2,2],[4,1,1],[1,4,1],[1,1,4]],float)/6
     query=(bary@X).reshape(-1,3)
     print('QUERY',n,len(query),flush=True)
