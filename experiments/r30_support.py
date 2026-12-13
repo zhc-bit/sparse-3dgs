@@ -21,7 +21,7 @@ def plan30(k,m,D,n):
     elif k=='joined':action=valid
     target=torch.where(action,.5*(ref-z).clamp(-5.,5.),0.)
     if k=='opposite':target=-target
-    anchor=torch.stack(list(m.anchors))
+    anchor=torch.stack([m.anchors[j] for j in range(3)])
     U=support&anchor
     field=torch.ones_like(z)
     if k in ('directlock','directmove','softlock','softmove','fakegate','outside'):
