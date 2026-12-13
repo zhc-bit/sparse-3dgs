@@ -28,7 +28,9 @@ def archive(ver):
         if stage in MESH:
             for k in ['build','seal','replay','weak']+(['score23'] if stage!='21B2' else []):rc(root/'meta'/(stage+k+'.rc'))
         else:rc(root/'meta'/(stage+'.rc'))
-    for job in ['21B2r106','21B2rscore23','gpu-observe']:rc(r/'meta'/(job+'.rc'))
+    for job in ['21B2r106','21B2rscore23']:rc(r/'meta'/(job+'.rc'))
+    end=datetime.fromisoformat((r/"meta/end-observation").read_text().strip()); logs=list(csv.reader((r/"logs/telemetry.csv").open())); last=[datetime.strptime(x[0],"%Y/%m/%d %H:%M:%S.%f").replace(tzinfo=timezone.utc) for x in logs[-2:]]
+    assert {int(x[1]) for x in logs[-2:]}=={0,1} and all(-1.<(end-a).total_seconds()<15 for a in last)
     assert int((r/'meta/21E1.rc').read_text())==1
     D=defaultdict(list);banks={};seen=set()
     def add(field,phase,x):D[field].append(dict(x,stage_name=phase))
