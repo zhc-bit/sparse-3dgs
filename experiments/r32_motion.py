@@ -66,6 +66,7 @@ def bounds32(w,measure,f,x):
        plus=float(high.mean()),minus=float(-low.mean()),offplus=float(high[~gates].mean()),offminus=float(-low[~gates].mean()))
     return modes,meta
 
+ALL32={key:(v[0],v[1],'all') for key,v in VAR32.items() if key!='same'}
 class Motion32(r22_fit.Model):
     def arm(self,mode,colour):
         state,params,geo,paint=super().arm(mode,colour)
@@ -129,6 +130,10 @@ def run(n,src,tag,keys,center,steps):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--scan',type=int,nargs='+',required=True,choices=SPLIT)
     p.add_argument('--src',required=True);p.add_argument('--out',required=True)
-    p.add_argument('--initial',default='cross');p.add_argument('--arms',nargs='+',choices=list(VAR32),default=list(VAR32))
+    p.add_argument('--all-cameras',action='store_true');p.add_argument('--initial',default='cross');p.add_argument('--arms',nargs='+',choices=list(VAR32),default=list(VAR32))
     a=p.parse_args()
+    if a.all_cameras:
+        # Retain the same surface, trust sets, parameters and iterations; change only the rendered input charts.
+        assert all(k in ALL32 for k in a.arms)
+        VAR32.update(ALL32)
     for n in a.scan:run(n,a.src,a.out,a.arms,a.initial,180)

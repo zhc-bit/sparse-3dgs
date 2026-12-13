@@ -109,12 +109,12 @@ def examples32(n,src,stage):
             truth=get(n,source,'full_std');assert truth['ids'][j]==v
             np.testing.assert_allclose(truth['K'][j],spec['K'][0],atol=.0005)
             target=T(truth['z'][j])*1000;image=T(truth['rgb'][j])/255.
-            out={}
+            payoff={}
             for arm,B in [('copy',C),('inference',candidate)]:
                 r,stat=charge32(camera0,P,B,old,target,image)
-                out[arm]=arr(r)
+                payoff[arm]=arr(r)
                 rows.append(dict(scan=n,target=v,panel=i,key=key,arm=arm,read=int(s.sum()),**stat,**ctx))
-            archive(d,f,key,pre=arr(U),post=arr(V),valid=arr(s),idx=arr(idx),**out)
+            archive(d,f,key,pre=arr(U),post=arr(V),valid=arr(s),idx=arr(idx),**payoff)
             table(d/'value.csv',rows)
             print('VALUE',n,key,len(idx),int(s.sum()),round(stat['short'],2),round(stat['long'],2),stat['relative'],round(time.monotonic()-t,2),flush=True)
     finish(n,stage,d,f,__file__,source=parent,inputs=src,base=source,num=len(rows),seconds=time.monotonic()-t,
