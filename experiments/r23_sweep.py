@@ -8,6 +8,9 @@ import torch
 import torch.nn.functional as F
 from .r22_surfel import T,charts,folder,scoped,io,NS,IDS,table
 from .dtu import HASHES
+torch.set_float32_matmul_precision("highest")
+torch.backends.cuda.matmul.allow_tf32=False
+assert not torch.backends.cuda.matmul.allow_tf32
 H,W=504,672
 SCALE=.42
 STEPS=np.arange(-32,33,dtype=np.float32)*1.5
