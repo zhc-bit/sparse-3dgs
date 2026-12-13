@@ -71,7 +71,7 @@ if __name__=='__main__':
         if not a.fit:targets(n,a.out,a.src)
         else:
             names=[k for k in scene26(n,a.src)['Z'] if k not in ('std','half')]
-            assert len(names)==15
+            assert set(names)==set("constant color depth guide shifted lowonly highonly matched toflat guideequal onanchor offanchor attenuate combined".split())
             # offanchor is exactly the existing fieldinit; compare it bitwise at initialization instead of repeating training.
             u=scene26(n,a.src)['Z']['offanchor'];v=scene26(n,'26A2')['Z']['transfer']
             np.testing.assert_allclose(u,v,atol=1.e-7,rtol=0.)
