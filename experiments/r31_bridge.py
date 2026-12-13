@@ -28,7 +28,7 @@ def references31(n):
         panels.append((f'a{i}{j}{t}',calibration(k,e,H,W),None))
     for i in views:
         a=load31(n,'31B1',i)
-        panels.append((f'q{i}',calibration(a['K'],a['E'],H,W),a['z_raw']))
+        panels.append((f'q{i}',calibration(a['K'].cpu().numpy(),a['E'].cpu().numpy(),H,W),a['z_raw']))
     rows=[];arm={};layers={}
     for key in ['trade','uniform']:
         B,idx,r=readlayer31(n,'31B8','expected_'+key)
