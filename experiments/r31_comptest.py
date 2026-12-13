@@ -1,4 +1,5 @@
 """31C4/C5. Recompute actual geometric consequences of the entire frozen composition."""
+from .r30_dtest import b29
 from .r31_compose import *
 from .r31_evaluate import external,post
 from .r29_external import render_scene,KINDS
