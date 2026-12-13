@@ -4,13 +4,13 @@ from .r19_phase import cameras,grid,tri,table
 from .r19_direct import summarize
 SHIFTS20=[(0.,0.),(.5,.5),(.1729,.6383),(.8271,.3617)]
 def work(d,n,scenes,combinations,offsets,scales):
-    t=time.monotonic();rows=[]
+    t=time.monotonic();rows=[];parents={p for p,s in combinations.values()}
     for scale in scales:
         for j,(du,dv) in enumerate(offsets):
             q=grid(scale,du,dv)
             for i,cam in enumerate(cameras(n,scale)):
                 R=io.raw_rays(cam,q)
-                A={k:to(cast(S,R)) for k,S in scenes.items()}
+                A={k:(to(cast(S,R)) if k in parents else cast(S,R)) for k,S in scenes.items()}
                 for arm,(p,s) in combinations.items():
                     a=A[p];z=A[s]
                     row=dict(scan=n,arm=arm,parent=p,added=s,phase_id=j,du=du,dv=dv,cam=i,scale=scale,
@@ -34,6 +34,6 @@ def run(n,out):
         combinations=combinations,shifts=SHIFTS20,code=io.sha(Path(__file__)),seconds=time.monotonic()-st))
     print('DONE',n,len(rows),round(time.monotonic()-st,2),flush=True)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--out',default='20D4');p.add_argument('--scan',type=int,nargs='+',required=True,choices=NS)
+    p=argparse.ArgumentParser();p.add_argument('--out',default='20D4b');p.add_argument('--scan',type=int,nargs='+',required=True,choices=NS)
     a=p.parse_args()
     for n in a.scan:run(n,a.out)
