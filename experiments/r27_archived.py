@@ -35,7 +35,7 @@ def hidden_gate(a,b,X,minpx):
     reliable=moving&(px>=minpx)&(z1>.01)
     area=min(hull(u[reliable]),hull(v[reliable]))
     visible=check_vis(a['M'])*check_vis(b['M'])
-    return dict(visible=visible,first=a['N'],second=b['N'],shared=int(common.sum()),motion=int(moving.sum()),
+    return dict(visible=visible,first=a['N'],second=b['N'],shared=int(common.sum()),moving=int(moving.sum()),
                 distinguish=int(reliable.sum()),area=area,geometry=int(visible and reliable.sum()>=3 and area>=4.),
                 actor=int(a['event'] and b['event']),template=int(a['score']>.25 and b['score']>.25))
 def visible(net,pair,imgs,orig,cfg):
@@ -83,7 +83,7 @@ def run(n,out,net,src='25A2'):
                     for j,B,X,row in tasks:
                         A=[tests[i,j],tests[l,j]]
                         data=hidden_gate(*A,X,th);mask.append(dict(**cfg,task=j,**data))
-                        if not data['visible'] or not data['motion']:continue
+                        if not data['visible'] or not data['moving']:continue
                         # Eligibility is tested on predicted hypotheses. No identity is known in a generated clip.
                         # Strip all fields that require ground truth, retaining only the raw call.
                         refs=[dict(M=np.zeros_like(v['M']),zref=np.zeros_like(v['z'])) for v in A]
@@ -100,6 +100,10 @@ def run(n,out,net,src='25A2'):
             print('CLIP',n,seed,mode,len(source),len(raw),len(mask),len(tried),round(time.monotonic()-t,1),flush=True)
     files={p.name:io.sha(p) for p in d.glob('*.csv')}
     assert len(source)==72 and len(mask)==sum(r['localized']*len(tasks) for r in source)
+    if n==24 and out=='27D1R':
+        old=b27(n,'27D1')[1]
+        assert old['files']==files
+        print('24 CONTROL MATCHES',files,flush=True)
     io.put(d/'sealed.json',dict(scan=n,files=files,source=b24(n,'24D0')[2],proposals=b25(n,src)[2],
           records=len(raw),attempts=len(tried),tasks=len(tasks),model=SHA,code=io.sha(Path(__file__)),seconds=time.monotonic()-t))
     print('DONE',n,len(raw),len(mask),len(tried),flush=True)
