@@ -53,8 +53,9 @@ def observe(n,tag,src,lock):
     finish(n,tag,d,files,__file__,lock=lock,ref=sig,proof=proof,seconds=time.monotonic()-t)
     print('DONE',n,len(rows),len(scores),round(time.monotonic()-t,2),flush=True)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',choices=DEV,type=int,required=True)
+    p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',choices=SPLIT,type=int,required=True)
     p.add_argument('--src',required=True);p.add_argument('--out',required=True);a=p.parse_args()
     base=receipt(a.scan[0],a.src)[1]['correspondence']
-    locks={k:freeze(k,DEV) for k in [a.src,a.src+'Eval',base,base+'Eval']}
+    ns=DEV if set(a.scan)<=set(DEV) else TRANSFER;assert set(a.scan)<=set(ns)
+    locks={k:freeze(k,ns) for k in [a.src,a.src+'Eval',base,base+'Eval']}
     for n in a.scan:observe(n,a.out,a.src,locks)

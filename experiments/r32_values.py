@@ -101,7 +101,15 @@ def examples32(n,src,stage):
             idx,U,ctx=feat32(w,p,alt)
             model=get(n,src,key+'_resize')
             V,s= query32(w,p,model,idx,U,alt)
-            assert len(idx)>0
+            if len(idx)==0:
+                # A physically ineligible panel contributes no examples or value. Preserve both rows.
+                blank=np.zeros((0,3),dtype=np.float32)
+                archive(d,f,key,pre=arr(U),post=arr(V),valid=arr(s),idx=arr(idx),copy=blank,inference=blank)
+                for arm in ('copy','inference'):
+                    rows.append(dict(scan=n,target=v,panel=i,key=key,arm=arm,read=0,short=0.,long=0.,photo=0.,
+                       uncovered=0.,energy=0.,gap=0.,relative=0.,fill=0,damage=0,fixed=0,**ctx))
+                table(d/'value.csv',rows)
+                continue
             C=layer(p,T(p['copy']),idx);A=layer(p,T(model['z'][-1]),idx)
             assert torch.equal(C[3],A[3])
             candidate=swap32(C,A,s)

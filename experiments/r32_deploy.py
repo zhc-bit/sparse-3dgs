@@ -171,6 +171,6 @@ def deploy32(n,src,stage):
     for name in states:loadadd32(n,stage,name)
     print('DONE',n,len(rows),round(time.monotonic()-t,1),flush=True)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--scan',type=int,nargs='+',choices=DEV,required=True)
+    p=argparse.ArgumentParser();p.add_argument('--scan',type=int,nargs='+',choices=SPLIT,required=True)
     p.add_argument('--src',required=True);p.add_argument('--out',required=True);a=p.parse_args()
     for n in a.scan:deploy32(n,a.src,a.out)

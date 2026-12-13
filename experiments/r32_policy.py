@@ -6,6 +6,7 @@ DESIGNS=('copy','inference','pre','post','blocks','reverse','shuffle','photo','c
 def ridge32(A,Y):
     assert len(A)==len(Y) and A.isfinite().all() and Y.isfinite().all()
     # Raw features already have fixed scales. Penalize slopes but leave the intercept free.
+    if len(A)==0:return A.new_zeros((A.shape[1]+1,Y.shape[1]))
     X=A.double();y=Y.double()
     mu=X.mean(0);ave=y.mean(0);X=X-mu
     D=torch.eye(X.shape[1],device=X.device,dtype=X.dtype)*(.01*len(X))
