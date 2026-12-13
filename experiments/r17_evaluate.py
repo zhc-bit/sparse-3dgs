@@ -70,6 +70,8 @@ def run(n,source='17B2',destination='17B3'):
     R=np.vstack([test,train]);N=len(R)
     xyz=test[:,:3]+test[:,3:]*Y[:,None]*.001
     groups,checks=classify(n,xyz)
+    for k in ['x_pair_mix','x_raw_one']:
+        ref[k]=np.where(np.isfinite(ref[k]),ref[k],np.inf)
     Z=ref['x_pair_mix']
     sets={k:groups[k] for k in ['all','crop_visible','new_visible','full_occ','uncertain','full_out','robust_all3']}
     sets.update(missed=~np.isfinite(Z),late=np.isfinite(Z)&(Z>Y+20),correct=abs(Z-Y)<=20,weak=weak)
