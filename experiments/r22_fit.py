@@ -16,9 +16,9 @@ def loss_image(x,y,ok):
     pooled=lambda image:F.avg_pool2d((image*ok[...,None]).permute(2,0,1).unsqueeze(0),4,4)
     return .8*value+.2*(pooled(x)-pooled(y)).abs().mean()
 class Model:
-    def __init__(self,n):
+    def __init__(self,n,start="c3"):
         w,A,C,N,D=views(n);self.w=w;self.n=n;self.size=tuple(A.shape[-2:])
-        self.z=T(w['Z']['c3']);self.rgb=T(w['rgb'])/255.;self.ids=w['ids']
+        self.z=T(w['Z'][start]);self.rgb=T(w['rgb'])/255.;self.ids=w['ids']
         self.modes=(1000*(T(A)-self.z[None])).clamp(-24,24).permute(1,0,2,3).contiguous()
         assert self.modes.shape[:2]==(3,3) and self.z.min()>.01
         self.master=[];self.camera=[];self.dx=[]
@@ -145,25 +145,25 @@ def train(m,d,k,steps,prior):
         files={f:io.sha(a/f) for f in ['state.npz','trace.csv','replay.csv','latest.pt','progress.json']}
         io.put(finish,dict(identity=ident,files=files,seconds=time.monotonic()-t))
     print('DONEARM',m.n,k,round(time.monotonic()-t,1),flush=True)
-def run(n,out,steps,arms):
+def run(n,out,steps,arms,start="c3"):
     assert out.isalnum() and steps>0 and steps%3==0
     torch.set_num_threads(2);torch.manual_seed(601);np.random.seed(601)
     d=folder('R22')/out/f'scan{n}';d.mkdir(exist_ok=True,parents=True)
     if (d/'sealed.json').exists():raise FileExistsError(d)
     t=time.monotonic()
-    m=Model(n);priors={s:io.sha(folder('R22')/s/f'scan{n}'/'sealed.json') for s in ['22B1','22A2','22B3']}
+    m=Model(n,start);priors={s:io.sha(folder('R22')/s/f'scan{n}'/'sealed.json') for s in ['22B1','22A2','22B3']}
     old=io.read(folder('R22')/'22B3'/f'scan{n}'/'sealed.json')
-    assert digest(m.p0)==old['states']['full_c3']['state']
+    assert digest(m.p0)==old['states']['full_'+start]['state']
     print('BASE',n,digest(m.p0),flush=True)
     files={}
     for k in arms:
         train(m,d,k,steps,priors);f=k+'/done.json';files[f]=io.sha(d/f);io.put(d/'progress.json',files)
-    io.put(d/'sealed.json',dict(scan=n,files=files,steps=steps,priors=priors,arms=arms,code=io.sha(Path(__file__)),
+    io.put(d/'sealed.json',dict(scan=n,files=files,steps=steps,priors=priors,start=start,arms=arms,code=io.sha(Path(__file__)),
         runner={k:io.sha(Path(__file__).with_name(k+'.py')) for k in ['r22_surfel','r22_condition']},
         cuda=torch.cuda.get_device_name(),torch=torch.__version__,peak=torch.cuda.max_memory_allocated(),seconds=time.monotonic()-t))
     print('DONE',n,len(arms),round(time.monotonic()-t,1),flush=True)
 if __name__=='__main__':
     q=argparse.ArgumentParser();q.add_argument('--scan',nargs='+',required=True,choices=NS,type=int)
     q.add_argument('--steps',type=int,default=180);q.add_argument('--arms',nargs='+',choices=list(ARMS),default=list(ARMS))
-    q.add_argument('--out',default='22C1');a=q.parse_args()
-    for n in a.scan:run(n,a.out,a.steps,a.arms)
+    q.add_argument('--start',choices=['fix25','c3'],default='c3');q.add_argument('--out',default='22C1');a=q.parse_args()
+    for n in a.scan:run(n,a.out,a.steps,a.arms,a.start)
