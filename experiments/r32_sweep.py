@@ -27,14 +27,15 @@ struct Span {
     l=fmax(l,fmin(feasible.l,0.));h=fmin(h,fmax(feasible.h,0.));
  }
 };
+__device__ Span bounds(double l,double h){Span s={l,h};return s;}
 __device__ Span disk(double x,double y,double a,double b,double r2) {
  // x+a*d, y+b*d inside disk. Cross product discriminant avoids large b^2-4ac.
  const double A=a*a+b*b, D=x*a+y*b, E=x*b-y*a;
- if(A<1.e-28){if(x*x+y*y<=r2+1.e-9)return {-25.,25.};return {1.,-1.};}
+ if(A<1.e-28){if(x*x+y*y<=r2+1.e-9)return bounds(-25.,25.);return bounds(1.,-1.);}
  double g=r2*A-E*E;
- if(g < -1.e-12*A)return {1.,-1.};
+ if(g < -1.e-12*A)return bounds(1.,-1.);
  double s=sqrt(fmax(0.,g));
- return {(-D-s)/A,(-D+s)/A};
+ return bounds((-D-s)/A,(-D+s)/A);
 }
 __device__ double radius(double x,double dx,double z,double dz,double u,double v,
         double uz,double vz,double l,double h,double zmin,double extent,double f,double r,double &mn,double &mx){
@@ -84,7 +85,7 @@ extern "C" __global__ void sweep(const double *input,const double *anchor,double
     lowpass.block(filter);
     double determinant=U*Q-V*P;
     if(fabs(determinant)<1.e-11){
-        deg++;physical={0.,0.};continue;
+        deg++;physical=bounds(0.,0.);continue;
     }
     const double m=(V*W-Q*X)/determinant,n0=(P*X-U*W)/determinant;
     const double dm=(V*B-Q*A)/determinant,dn=(P*A-U*B)/determinant;
