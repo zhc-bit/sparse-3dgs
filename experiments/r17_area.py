@@ -37,7 +37,6 @@ def measure(n,d,engine,X,wt,S,refs,obs,plane,cloud):
     bary=np.array([[2,2,2],[4,1,1],[1,4,1],[1,1,4]],float)/6
     query=(bary@X).reshape(-1,3)
     print('QUERY',n,len(query),flush=True)
-    engine=Engine('cuda',d).fit(cloud)
     dist=engine.kneighbors(query,1,True)[0][:,0]
     sub=np.linspace(0,len(query)-1,min(512,len(query)),dtype=int)
     if not hasattr(engine,'validation_tree'):engine.validation_tree=cKDTree(cloud)
