@@ -5,7 +5,7 @@ from .r6_weak_fast import domain
 @torch.no_grad()
 def run(n):
     t=time.monotonic();torch.set_num_threads(2)
-    d=folder('R15')/'15C'/f'scan{n}';d.mkdir(parents=True,exist_ok=True)
+    d=folder('R15')/'15C2'/f'scan{n}';d.mkdir(parents=True,exist_ok=True)
     if (d/'sealed.json').exists():raise FileExistsError(d)
     src=folder('R14')/'14B1'/f'scan{n}';s=io.read(src/'sealed.json')
     views,obs0,box,V,origin=inputs(n)
@@ -16,7 +16,7 @@ def run(n):
         p=src/f'cam{c}';h=io.read(io.verified(p/'verified.json',s['files'][str(c)]))
         with np.load(io.verified(p/'field.npz',h['field'])) as a:
             rec=a['records'];planes=a['depth']
-        ray=io.raw_rays(views[c],np.indices((256,256))[::-1].reshape(-1,2).T)
+        ray=io.raw_rays(views[c],np.indices((256,256))[::-1].reshape(2,-1).T)
         pix=rec[:,0]%65536;l=rec[:,0]//65536
         P=ray[pix,:3]+ray[pix,3:]*planes[l,None]
         Q=(np.stack([P,P+.020*ray[pix,3:]])*1000.).reshape(-1,3)
