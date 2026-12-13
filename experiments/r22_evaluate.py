@@ -91,9 +91,11 @@ def run(n,out,src):
     assert lock['bank']==bank and lock['source']==io.sha(par)
     assert reg.get('surfel',reg['code'])==io.sha(Path(__file__).with_name('r22_surfel.py'))
     R,A,Y,P,meta,sides,keep=external(n,d);data={};rgb=[];files={}
+    cache={}
+    from .r22_binding import reconstruct
     for key,rule in reg['states'].items():
         if not key.startswith('full_'):continue
-        k=key[5:];G=make(w,rule);assert digest(G)==rule['state'],key
+        k=key[5:];G=reconstruct(w,rule,par.parent,cache);assert digest(G)==rule['state'],key
         r,z,e=score_render(n,k,G,sides,keep,d);rgb.extend(r);del G
         data['median',k]=z;data['expected',k]=e;files[k+'.npz']=io.sha(d/(k+'.npz'))
         table(d/'rgb.csv',rgb)
@@ -105,6 +107,9 @@ def run(n,out,src):
         print('CAST',n,k,round(float((Y-data['mesh',k]).abs().clamp_max(200).mean()),4),flush=True)
     refs={k:data[k,'std'] for k in ('median','expected','mesh')}
     rows=post(n,data,Y,P,refs);table(d/'pair.csv',rows)
+    if ('mesh','fix25') in data:
+        alt={k:data[k,'fix25'] for k in ('median','expected','mesh')}
+        table(d/'fixed.csv',post(n,data,Y,P,alt));files['fixed.csv']=io.sha(d/'fixed.csv')
     io.npz_atomic(d/'hits.npz',**{k+'_'+v:z.cpu().numpy() for (k,v),z in data.items()})
     for f in ['pair.csv','rgb.csv','hits.npz','knn-cost.json']:files[f]=io.sha(d/f)
     io.put(d/'sealed.json',dict(scan=n,files=files,reference=meta,source=io.sha(par),mesh=io.sha(freeze),
