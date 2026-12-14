@@ -54,7 +54,7 @@ def compare_readout(n,label,v,aux,c,z,alpha,truth,ref):
         middle=mid&hit&known,refmid=sm,edge_loss=(E-se)*aux['edge'],strict_loss=(E-se)*aux['strict'])
     idx=aux['index']*len(CASE)+state
     m=len(ZONE)*len(CASE)*2
-    val=torch.stack([torch.bincount(idx,weights=x.double(),minlength=m) for x in cols],1).cpu().numpy()
+    val=torch.stack([torch.bincount(idx,weights=x.double(),minlength=m) for x in cols.values()],1).cpu().numpy()
     assert int(val[:,0].sum())==len(E)
     rows=[]
     for j,r in enumerate(val):
