@@ -66,7 +66,7 @@ def paths37(w):
                 ext[:3,3]=-ext[:3,:3]@pos
                 assert np.linalg.norm(ext[:3,:3]@target+ext[:3,3]-[0,0,np.linalg.norm(target-pos)])<1.e-6
                 assert abs(np.linalg.det(ext[:3,:3])-1.)<1.e-6
-                yield dict(view=int(SOURCES[i]),scale=rate,angle=j),k,ext
+                yield dict(view=int(SOURCES[i]),translation=rate,angle=j),k,ext
 def permutations37(n,L):
     rng=np.random.default_rng(370000+n)
     return torch.from_numpy(np.stack([rng.permutation(L).astype('i4') for _ in range(NREP)])).cuda()
