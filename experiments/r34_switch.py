@@ -57,12 +57,16 @@ extern "C" __global__ void certify(
     int sg=act[j],uid=sg>0?sg:-sg;
     int at=0;while(at<len&&list[at]<uid)at++;
     if(at<len&&list[at]==uid)continue;
-    if(len==7){excess=1;atomicOr(veto+uid,31);continue;}
+    if(len==7){
+        excess=1;
+        if(at==7){atomicOr(veto+uid,63);continue;}
+        atomicOr(veto+list[6],63);len=6;
+    }
     for(int m=len;m>at;m--)list[m]=list[m-1];
     list[at]=uid;len++;
  }
  stat[0]=len;stat[1]=excess;
- if(excess){for(int i=0;i<len;i++)atomicOr(veto+list[i],31);return;}
+ // Every discarded identity is globally vetoed, hence it is in its old state below.
  const float *base=baseline+12*row;
  float z0=base[0],a0=base[1],r0=base[2],g0=base[3],b0=base[4];
  float rr=base[5],gg=base[6],bb=base[7],goal=base[8],err=base[9],target=base[11];
@@ -79,8 +83,8 @@ extern "C" __global__ void certify(
         if(sg){
            int uid=sg>0?sg:-sg;
            int v=0;while(v<len&&list[v]!=uid)v++;
-           if(v==len)continue;
-           if(((m>>v)&1)!=(int)(sg>0))continue;
+           if(v==len){if(sg>0)continue;}
+           else if(((m>>v)&1)!=(int)(sg>0))continue;
         }
         float nt=T*(1.f-alpha);if(nt<.0001f)break;
         float weight=alpha*T;R=fmaf(weight,color[3*j],R);

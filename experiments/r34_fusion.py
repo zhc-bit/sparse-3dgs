@@ -112,10 +112,10 @@ def cases(n,flag,gain,scores,owner):
     assert (m['certified']<=m['single']).all()
     return m
 @torch.no_grad()
-def solve34(n,tag,src,lock):
+def solve34(n,tag,src,lock,cap):
     precise();torch.cuda.reset_peak_memory_stats();t=time.monotonic()
     if (scene(n,tag)/'sealed.json').exists():
-        q=receipt(n,tag)[1];assert q['lock']==lock
+        q=receipt(n,tag)[1];assert q['lock']==lock and q['cap']==cap
         for name in q['files']:sealed(n,tag,name)
         return
     for k,h in lock.items():assert receipt(n,k)[2]==h[str(n)]
@@ -127,6 +127,11 @@ def solve34(n,tag,src,lock):
     goal=torch.where(mask,g,0.)
     links=[];info=[];rates=[];replay=[];states={}
     data={c:proposed(n,w,M,ids,src,device,links,c) for c in ('owner','pivot')}
+    if cap>0:
+        z=T(get(n,src,'bank')['A']).flatten()
+        for name,(old,dx,pix,target,scores) in list(data.items()):
+            step=(.001*cap/abs(target-z[pix]).clamp_min(1.e-6)).clamp_max(1.)
+            data[name]=(old,dx*step[:,None],pix,target,scores)
     table(d/'links.csv',links)
     off=data['pivot']
     views=make_views(n,w,M,goal,off,bank)
@@ -164,13 +169,14 @@ def solve34(n,tag,src,lock):
     failures=sum(r['either'] for r in rates if r['arm'] in ('certified','effective') or r['arm'].startswith('subset'))
     failures+=sum(r['geometry'] for r in rates if r['arm']=='geometry')
     failures+=sum(r['exact'] for r in rates if r['arm']=='strict')
-    finish(n,tag,d,files,__file__,type='switch',parent=parent,lock=lock,photos=hs,states=states,arms=list(masks),
+    finish(n,tag,d,files,__file__,type='switch',cap=cap,overflow_rejected=int(((flags&32)>0).sum()),parent=parent,lock=lock,photos=hs,states=states,arms=list(masks),
            tests=tests,violations=failures,seconds=time.monotonic()-t,peak=torch.cuda.max_memory_allocated())
     print('DONE',n,len(rates),failures,round(time.monotonic()-t,1),flush=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',type=int,choices=SPLIT,required=True)
     p.add_argument('--out',required=True);p.add_argument('--src',required=True)
+    p.add_argument('--cap',type=float,default=0.)
     a=p.parse_args();ns=DEV if set(a.scan)<=set(DEV) else TRANSFER
     assert set(a.scan)<=set(ns)
     lock={k:freeze(k,ns) for k in (*versions(ns[0]),a.src)}
-    for n in a.scan:solve34(n,a.out,a.src,lock)
+    for n in a.scan:solve34(n,a.out,a.src,lock,a.cap)
