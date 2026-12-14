@@ -74,7 +74,7 @@ def launch39(n,tag,api,model,arms):
                     rows.append(dict(scan=n,arm=config,rep=rep,hook=int(rep<2),**stats,
                         pose=fingerprint39(a['raw_e']),z=fingerprint39(a['z']),rgb=fingerprint39(a['rgb']),
                         different=int((v!=0).sum()),mae=float(v.mean()),maximum=float(v.max()),
-                        pose_peak=float(abs(a['raw_e']-ref['raw_e']).max()),native=float(self0.mean())))
+                        pose_peak=float(abs(a['raw_e']-ref['raw_e']).max()),vs_first=float(self0.mean())))
         except RuntimeError as err:
             errors.append(dict(arm=config,rep=rep,error=str(err)[:600]))
             print('UNAVAILABLE',n,config,str(err)[:240],flush=True)
