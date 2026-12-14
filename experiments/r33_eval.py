@@ -14,10 +14,14 @@ def predict(n,tag,k):
     return reconstruct(n,tag,k)
 def depths(z):
     return torch.where((z>.01)&z.isfinite(),z.double()*1000.,torch.inf)
+def decompose(cam,G):
+    if not isinstance(G,dict):return G
+    from .r33_adapt import query
+    return query(cam,G)
 def rgba(w,G,ids,sides):
     pack=[]
     for _,cam,_ in sides:
-        p,a,err=origin(cam,G,ids)
+        p,a,err=origin(cam,decompose(cam,G),ids)
         pack.append(dict(median=arr(depth32(p)*1000.),alpha=arr(p['alpha']),rgb=byte(p['rgb']),
             share=arr(a.half()),expected=arr(p['expected']*1000.)))
     return {k:np.stack([u[k] for u in pack]) for k in pack[0]}

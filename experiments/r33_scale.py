@@ -38,7 +38,7 @@ def synthetic():
 def scaled(k,e,h,b,G,s):
     same_rays(k,h,b,s)
     cam=calibration(lattice(k,s),e,h*s,b*s)
-    torch.cuda.synchronize();tic=time.monotonic();p=render(cam,*G);torch.cuda.synchronize()
+    torch.cuda.synchronize();tic=time.monotonic();p=render(cam,*decompose(cam,G));torch.cuda.synchronize()
     dt=time.monotonic()-tic
     pick=lambda a:a[s//2::s,s//2::s]
     z=pick(depth32(p))
