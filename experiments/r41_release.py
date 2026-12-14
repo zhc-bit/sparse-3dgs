@@ -155,7 +155,6 @@ d="$R41/handoff/exports/scan24/K"
             if p.is_file() and not p.is_symlink() and p.suffix in ('.csv','.json','.jsonl','.log','.png','.rc','.txt','.md','.done','.sh','.html','.tsv','.sha256'):
                 add(p,p.relative_to(r).as_posix())
     for p in r.glob('run*.sh'):add(p,p.name)
-    add(r/'runtime.sh','runtime.sh')
     for sub in ['experiments','e1']:
         for p in (src/sub).glob('*.py'):add(p,'source/'+sub+'/'+p.name)
     for p in src.glob('source-commit.txt'):add(p,'source/'+p.name)
