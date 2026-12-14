@@ -10,7 +10,7 @@ def predict(n,tag,k):
     if tag.startswith('33'):return previous_model(n,tag,k)
     q=receipt(n,tag)[1]
     if q['type']=='photo':
-        w,a,G=full_payload(n)
+        w,a,G=full_payload(n,tag)
         if k=='raw':G=build(w,w['z'],T(w['rgb'])/255.)
         assert k in ['middle','raw'] and digest(G)==q['states'][k]['digest']
         return w,G,idmap(T(w['z']))

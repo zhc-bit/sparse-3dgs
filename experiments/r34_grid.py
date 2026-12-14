@@ -9,7 +9,7 @@ def collect34(n,dst,arms,lock,grid_type):
         for p,h in q['files'].items():io.verified(d/p,h)
         return
     d=out(n,dst);files={};tic=time.monotonic();rows=[];bank={}
-    ref=(source(n) if grid_type=='full' else crop_source(n))[0]
+    ref=(source(n) if grid_type=='full' else source(n,'34E') if grid_type=='resolved' else crop_source(n))[0]
     w=get(n,ref,'full_std');h,b=w['z'].shape[-2:]
     repo=scoped(folder('R2')/'src/MAtCha-official')
     sys.path.insert(0,str(repo/'2d-gaussian-splatting'))
@@ -33,7 +33,7 @@ def collect34(n,dst,arms,lock,grid_type):
                 ms=1000.*dt,mse=float(err),psnr=float(-10*torch.log10(err)),mean_alpha=float(a.mean())))
         zz=np.stack(pack)
         assert zz.shape==w['z'].shape and np.min(zz)>=0 and np.isfinite(zz).all()
-        if grid_type=='full' and s.startswith('34') and receipt(n,s)[1].get('type') in ('photo','light','joint'):
+        if grid_type==('resolved' if s.startswith('34E') else 'full') and s.startswith('34') and receipt(n,s)[1].get('type') in ('photo','light','joint'):
             np.testing.assert_array_equal(zz,get(n,s,k)['z'])
         archive(d,files,label,z=zz)
         bank[label]=r7_mesh.write_mesh(d/(label+'.ply'),grid(w,zz));files[label+'.ply']=bank[label]['sha']
@@ -48,6 +48,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--scan',type=int,nargs='+',choices=SPLIT,required=True)
     p.add_argument('--out',required=True);p.add_argument('--arms',nargs='+',required=True)
-    p.add_argument('--grid',choices=['full','crop'],required=True)
+    p.add_argument('--grid',choices=['full','crop','resolved'],required=True)
     a=p.parse_args();arms,lock=args34(a)
     for n in a.scan:collect34(n,a.out,arms,lock,a.grid)

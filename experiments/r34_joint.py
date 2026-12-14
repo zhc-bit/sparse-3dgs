@@ -2,11 +2,11 @@
 from .r33_joint import *
 from .r34_photo import *
 def proposals(n,w,a,src):
-    s=source(n)[2];_,r,_=receipt(n,src)
+    s=source(n,src)[2];_,r,_=receipt(n,src)
     assert r['parent']==s and r['reference']==receipt(n,s)[2]
     x=get(n,src,'panel')
     p={k:T(u,torch.bool if u.dtype==np.bool_ else torch.float32) for k,u in x.items()}
-    on=T(get(n,source(n)[1],'anchors')['keep'],torch.bool)
+    on=T(get(n,source(n,src)[1],'anchors')['keep'],torch.bool)
     p['added']=p['cycle']*(~on)
     p['known']=p['cycle']*on
     p['reverse']=-p['cycle']
@@ -19,7 +19,7 @@ def load_joint(n,tag,k):
         from .r34_light import load_light
         return load_light(n,tag,k)
     assert q['base']==receipt(n,q['parent'])[2]
-    w,a,G=full_payload(n);x=get(n,tag,k)
+    w,a,G=full_payload(n,tag);x=get(n,tag,k)
     key=q['states'][k]['shape']
     v=T(x['motion']);dz=v[0]
     H=create(w,a,G,dz,v,key)
@@ -28,8 +28,8 @@ def load_joint(n,tag,k):
     return w,M,idmap(dz)
 
 def construct(n,src,large):
-    s=source(n)[2];w,a,G=full_payload(n);p,m=proposals(n,w,a,src)
-    g=get(n,source(n)[1],'anchors');Y=T(w['z'])*torch.exp(T(g['delta'])*.001)*1000.
+    s=source(n,src)[2];w,a,G=full_payload(n,src);p,m=proposals(n,w,a,src)
+    g=get(n,source(n,src)[1],'anchors');Y=T(w['z'])*torch.exp(T(g['delta'])*.001)*1000.
     goals,counts=goals33(w,a,p,m,Y)
     if large:p['large']=proposals(n,w,a,large)[0]['cycle']
     return s,w,a,G,p,m,goals,counts

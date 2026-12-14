@@ -39,22 +39,57 @@ def freeze(tag,ns):
         else:io.put(p,proof)
     return proof
 
-def source(n):
+def source(n,tag=''):
+    assert n in SPLIT
+    if tag.startswith('34E'):
+        s='34E' if n in DEV else '34ET'
+        return tuple(s+v for v in ['Input','Field','Solve'])
     if n in DEV:return ('32A1','32C2Full','32C3FullAll')
-    assert n in TRANSFER
     return ('34TInput','34TField','34TSolve')
 def crop_source(n):return old.source(n)
-def full_payload(n):
-    j,c,s=source(n)
-    if n in DEV:return payload(n,s,'middle')
-    from .r34_transfer import load_field
-    return load_field(n,s,'middle')
-def photos(n,w):
+def full_payload(n,tag=''):
+    j,c,s=source(n,tag);q=receipt(n,s)[1]
+    assert q['source']==receipt(n,j)[2] and q['inputs']==j
+    assert q['parent']==receipt(n,c)[2] and q['correspondence']==c
+    a=get(n,j,'full_std');b=get(n,s,'middle');G=build(a,b['z'],b['rgb'])
+    assert digest(G)==q['states']['middle']['digest']
+    return a,b,G
+def original34(n,matched):
     K,E,paths,hs=sensor(n,SOURCES)
+    if not matched:return (K,E,paths,hs),(1200,1600),{}
+    import csv
+    from scipy.spatial.transform import Rotation
+    d=scene(n,'34M' if n in DEV else '34MT');p=d/'native'
+    with (d/'resolved.csv').open() as r:qa=list(csv.DictReader(r))
+    assert len(qa)==3 and {int(u['source']) for u in qa}==set(SOURCES)
+    rec=io.read(scoped(p/'round2-sfm.json'))
+    assert rec['fingerprint']['manifest']==io.sha(d/'input/input.json')
+    assert io.read(d/'input/input.json')['inputs']==hs
+    cal=p/'sparse/0';H=[];files=[];signature=[];size=[]
+    info={int(x[0]):x for x in [t.split() for t in (cal/'cameras.txt').read_text().splitlines() if 'PINHOLE' in t]}
+    extr={int(x[9][:-4]):x for x in [t.split() for t in (cal/'images.txt').read_text().splitlines() if t.endswith('.png')]}
+    for j,v in enumerate(SOURCES):
+        row,=[u for u in qa if int(u['source'])==v]
+        a=extr[v];b=info[int(a[8])]
+        rr=Rotation.from_quat(list(map(float,[*a[2:5],a[1]]))).as_matrix()
+        t=np.asarray(a[5:8],float)
+        assert abs(rr-E[j,:3,:3]).max()<1.e-6 and abs(t-E[j,:3,3]).max()<1.e-6
+        f='images/'+a[9];key=rec['artifacts'][f]
+        arc=io.verified(scoped(p/f),key);assert key==row['image'] and hs[1+j]==row['raw']
+        fx,fy,cx,cy=map(float,b[4:]);h,w=int(b[3]),int(b[2]);assert 4*h==3*w
+        size.append((h,w));H.append(np.array([[fx,0,cx],[0,fy,cy],[0,0,1.]]))
+        files.append(str(arc));signature.append(key)
+    assert len(set(size))==1
+    hashes={f.name:io.sha(f) for f in (cal/'cameras.txt',cal/'images.txt',d/'resolved.csv')}
+    return (np.stack(H),E,files,signature),size[0],hashes
+def photos(n,w):
+    matched=bool(w.get('matched',False))
+    (K,E,paths,hs),(h,b),record=original34(n,matched)
     np.testing.assert_allclose(w['E'],E,rtol=0,atol=1.e-6)
-    np.testing.assert_allclose(w['K'],np.diag([672/1600,504/1200,1.])@K,atol=.0004,rtol=1.e-6)
+    np.testing.assert_allclose(w['K'],np.diag([672/b,504/h,1.])@K,atol=.0004,rtol=1.e-6)
     im=np.stack([_read(scoped(Path(p)),3) for p in paths])
-    assert im.shape==(3,1200,1600,3) and im.dtype==np.uint8
+    assert im.shape==(3,h,b,3) and im.dtype==np.uint8
+    if matched:assert receipt(n,source(n,'34E')[0])[1]['pixels']==hs
     return T(K),T(im)/255.,hs
 def aligned(n,w):
     # Map raw -> internal -> raw pixel coordinates; never treat the crop as another image.
@@ -103,9 +138,9 @@ def sweep(n,w,K,im,z,i,j,steps,width):
 @torch.no_grad()
 def produce(n,tag,steps,width):
     precise();d=out(n,tag);files={};t=time.monotonic();torch.cuda.reset_peak_memory_stats()
-    s=source(n)[2];w,a,G=full_payload(n);z=T(a['z'])
+    s=source(n,tag)[2];w,a,G=full_payload(n,tag);z=T(a['z'])
     K,im,hs=photos(n,w);bank={};rows=[]
-    parent=receipt(n,s)[1];j,c,_=source(n)
+    parent=receipt(n,s)[1];j,c,_=source(n,tag)
     assert parent['source']==receipt(n,j)[2] and parent['inputs']==j
     assert parent['parent']==receipt(n,c)[2] and parent['correspondence']==c
     assert receipt(n,c)[1]['inputs']==j

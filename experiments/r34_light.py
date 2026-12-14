@@ -3,7 +3,7 @@ from .r33_light import *
 from .r34_joint import *
 def capture(n,w):
     K,rgb,hs=photos(n,w)
-    real=[(calibration(k,e,1200,1600),im) for k,e,im in zip(arr(K),w['E'],rgb)]
+    real=[(calibration(k,e,*rgb.shape[1:3]),im) for k,e,im in zip(arr(K),w['E'],rgb)]
     std=cameras(w);low=[]
     for (cam,y),k,e in zip(std,w['K'],w['E']):
         a=y.reshape(168,3,224,3,3).mean((1,3))
@@ -39,7 +39,7 @@ def execute(n,tag,src,keys,steps,lock):
         q=receipt(n,tag)[1];assert q['arms']==keys and q['lock']==lock and q['steps']==steps
         for f in q['files']:sealed(n,tag,f)
         return
-    d=out(n,tag);files={};w,a,G=full_payload(n)
+    d=out(n,tag);files={};w,a,G=full_payload(n,src)
     bank,hs=capture(n,w)
     rows=[];rates=[];history=[];states={};last='';cached={}
     for k in keys:
