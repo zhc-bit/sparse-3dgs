@@ -93,7 +93,7 @@ def scramble(mat,n,how):
     sh=torch.stack([r[:,torch.randperm(r.shape[1],device=r.device,generator=gen)] for r in b.transpose(0,1)],1)
     assert torch.equal(sh.sort(-1).values,b.sort(-1).values)
     return sh.reshape_as(mat)
-KEYS2='area floor vis dual avg perm ctr dualrgb floorrgb'.split()
+KEYS2='area floor vis dual avg perm ctr dualrgb floorrgb areargb ctrrgb avgrgb permrgb light lightrgb lvis lvisrgb lctr lctrrgb'.split()
 @torch.no_grad()
 def fit(n,tag,keys):
     precise();d=out(n,tag);files={};t=time.monotonic();torch.cuda.reset_peak_memory_stats()
@@ -107,8 +107,8 @@ def fit(n,tag,keys):
         if h in ('perm','avg'):a=scramble(solve('dual'),n,h)
         else:
             coverage=0. if h in ('area','floor') else 2.
-            lab=8. if h in ('dual','ctr') else 0.
-            a=coupled(engine,n,bank,G,h,.86/9. if h=='area' else .24,.86,lab,coverage,trace,code='center' if h=='ctr' else 'z')
+            lab=8. if h in ('dual','ctr','light','lctr') else 0.
+            a=coupled(engine,n,bank,G,h,.86/9. if h in ('area','light','lvis','lctr') else .24,.86,lab,coverage,trace,code='center' if h in ('ctr','lctr') else 'z')
         weights[h]=a
         return a
     for k in keys:
