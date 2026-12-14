@@ -24,12 +24,16 @@ def synthetic():
         u,w=15*s+s//2,20*s+s//2
         z=1./(1.+np.tan(theta)/50.)
         rho=(z/(.01*50*c))**2
-        a=.9*np.exp(-.5*min(rho,2*s*s));zref=1. if 2*s*s<rho else z
+        # A 3-sigma tilted disk projects to asymmetric extrema. CUDA filters
+        # about the center of that screen bounding box, not the projected origin.
+        xmax=50.*.03*c/(1.-.03*v);xmin=-50.*.03*c/(1.+.03*v)
+        shift=(xmax+xmin)*.5;screen=2.*(s*(1.-shift))**2
+        a=.9*np.exp(-.5*min(rho,screen));zref=1. if screen<rho else z
         # M[5] still contains the last contributor below the opacity threshold.
         obs=float(r['alpha'][u,w]);high=float(r['depth'][u,w])
         assert abs(obs-a)<.0002 and abs(high-zref)<.0002,(obs,a,high,zref)
         assert abs(float(r['alpha'][u,w-s])-.9)<.0002
-        rows.append(dict(scale=s,alpha=obs,expected=float(a),z=high,zref=float(zref)))
+        rows.append(dict(scale=s,shift=float(shift),alpha=obs,expected=float(a),z=high,zref=float(zref)))
     return rows
 def scaled(k,e,h,b,G,s):
     same_rays(k,h,b,s)
