@@ -2,6 +2,7 @@
 All upstream code is read-only. The second initializer uses the existing count-only adapter.
 """
 from .r34_photo import *
+from e1.prepare import _read
 from . import matcha_stage as official
 from e1.io import write_json
 from pathlib import Path

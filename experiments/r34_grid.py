@@ -16,8 +16,12 @@ def collect34(n,dst,arms,lock,grid_type):
     from gaussian_renderer import GaussianModel
     assert (h,b)==(504,672)
     for label,(s,k) in arms.items():
-        if s.startswith('33MCheck'):
-            info=origin33(n)[1];assert info==receipt(n,s)[1]['models']
+        if s.startswith(('33MCheck','34M')):
+            if s.startswith('34M'):
+                from .r34_matcha import identification
+                info=identification(n,s)[1]
+            else:info=origin33(n)[1]
+            assert info==receipt(n,s)[1]['models']
             model=official_model(info,k,GaussianModel);func=photometric
         else:
             _,model,ids=predict(n,s,k);func=scaled
@@ -29,7 +33,7 @@ def collect34(n,dst,arms,lock,grid_type):
                 ms=1000.*dt,mse=float(err),psnr=float(-10*torch.log10(err)),mean_alpha=float(a.mean())))
         zz=np.stack(pack)
         assert zz.shape==w['z'].shape and np.min(zz)>=0 and np.isfinite(zz).all()
-        if grid_type=='full' and s.startswith('34') and receipt(n,s)[1]['type'] in ('photo','light','joint'):
+        if grid_type=='full' and s.startswith('34') and receipt(n,s)[1].get('type') in ('photo','light','joint'):
             np.testing.assert_array_equal(zz,get(n,s,k)['z'])
         archive(d,files,label,z=zz)
         bank[label]=r7_mesh.write_mesh(d/(label+'.ply'),grid(w,zz));files[label+'.ply']=bank[label]['sha']

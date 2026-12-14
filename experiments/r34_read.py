@@ -62,8 +62,12 @@ def run(n,dst,arms,lock,manifest):
             for name,h in q['files'].items():io.verified(d/name,h)
         else:
             photos={};results=[];hashes=[]
-            if key in ('native','shared') and source_tag.startswith('33MCheck'):
-                info=origin33(n)[1];assert info==receipt(n,source_tag)[1]['models']
+            if key in ('native','shared') and source_tag.startswith(('33MCheck','34M')):
+                if source_tag.startswith('34M'):
+                    from .r34_matcha import identification
+                    info=identification(n,source_tag)[1]
+                else:info=origin33(n)[1]
+                assert info==receipt(n,source_tag)[1]['models']
                 model=official_model(info,key,GaussianModel);func=photometric
             else:
                 _,model,ids=predict(n,source_tag,key);func=scaled
