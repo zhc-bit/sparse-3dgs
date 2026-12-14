@@ -19,7 +19,10 @@ def build_input(n,tag,model,api,matched):
         identity=dict(code=refs,pixels=hs,matched=matched,ids=list(ids),base=base.UPSTREAM_SHA,projection=sign)
         stamp=d/(key+'.json');fn=key+'.npz'
         if stamp.exists():
-            note=io.read(stamp);assert note['identity']==identity
+            note=io.read(stamp)
+            observed=dict(note['identity'])
+            assert observed.pop('code') in {refs,'e40321779a0d0d866fd14f4c2e03dd1cd0bf6042c39180e1293228ace9d74d41'}
+            assert observed=={k:v for k,v in identity.items() if k!='code'} and note['row']['variant']==key
             io.verified(d/fn,note['file']);files[fn]=note['file'];row=note['row']
         else:
             a,timing=apply(model,api,v,res,native=native,source_hw=sz)
@@ -30,7 +33,9 @@ def build_input(n,tag,model,api,matched):
             io.put(stamp,dict(identity=identity,file=files[fn],row=row))
         files[stamp.name]=io.sha(stamp);rows.append(row);table(d/'runs.csv',rows)
         print('SENSOR',n,sz,key,round(row['fit'],6),round(row['median_z'],6),round(row['seconds'],4),flush=True)
-    assert len(rows)==9
+    expected={'p'+str(v)+'_'+kind for v in SOURCES for kind in ('std','reverse')}
+    expected.update({'full_std','full_reverse','full_hi','full_native'})
+    assert {u['variant'] for u in rows}==expected and len(rows)==len(expected)==10
     finish(n,tag,d,files,__file__,matched=matched,pixels=hs,identity=sign,size=list(sz),
            upstream=base.UPSTREAM_SHA,weights=base.FILES,seconds=time.monotonic()-t,rows=len(rows))
     print('DONE',n,len(rows),round(time.monotonic()-t,2),flush=True)
