@@ -28,8 +28,8 @@ def average(records,field):
     assert x and np.isfinite(x).all()
     return float(np.mean(x))
 def digest(b):return hashlib.sha256(b).hexdigest()
-def bundle(v,pre=False):
-    r=home();dest=r/(('check-' if pre else 'closure-')+'v'+str(v));dest.mkdir(exist_ok=False)
+def bundle(version,pre=False):
+    r=home();dest=r/(('check-' if pre else 'closure-')+'v'+str(version));dest.mkdir(exist_ok=False)
     rc={f.stem:int(f.read_text()) for f in (r/'meta').glob('32*.rc') if not f.stem.startswith('32Close')}
     actual={k:v for k,v in rc.items() if v}
     assert actual==FAILED,(set(actual.items())^set(FAILED.items()))
@@ -166,7 +166,7 @@ def bundle(v,pre=False):
         bytes_checked=sum(x['bytes'] for x in D['verified']),reclaimed_bytes=total,reclaimed_entries=count)
     io.put(dest/'verified.json',report);print('VERIFIED_TOTAL',len(index),report['counts'],report['unique_official_evals'],total,flush=True)
     if pre:return
-    package=r/'milestones';package.mkdir(exist_ok=True);f=package/f'round32-verified-v{v}.tar.gz'
+    package=r/'milestones';package.mkdir(exist_ok=True);f=package/f'round32-verified-v{version}.tar.gz'
     assert not f.exists()
     listing={}
     for k in [*index,'32C1','32FNative','32DSeal','logs','meta',JOB,'audit','inbox',dest.name]:
