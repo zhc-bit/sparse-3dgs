@@ -107,7 +107,7 @@ def produce(n,tag,steps,width):
         print('MEASURE',n,i,j,int(v['ok'].sum()),int(v['folded'].sum()),round(time.monotonic()-t,2),flush=True)
     for i,j in bank:
         cycle(z,bank,i,j);p=bank[i,j]
-        archive(d,files,f'pair{i}{j}',**{k:arr(v) for k,v in p.items() if k not in ['q','t']})
+        archive(d,files,f'pair{i}{j}',**{('dz' if k=='d' else k):arr(v) for k,v in p.items() if k not in ['q','t']})
     r=stack_33(w,bank)
     for k,v in r.items():
         if not k.endswith('_valid'):
