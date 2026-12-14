@@ -21,7 +21,7 @@ def material(axis,t):
 def query(cam,M):
     if not isinstance(M,dict):return M
     if M['kind']!='two':
-        from .r33_shape import apply_cam
+        from .r33_light import apply_cam
         return apply_cam(cam,M)
     G=M['base'];a=material(M['a'],blend(cam,G[0],M['reference']))
     return set_a(G,a)
