@@ -122,7 +122,7 @@ def select32(n,stage,src,keys):
         forced_limit=4,seconds=time.monotonic()-t,peak=torch.cuda.max_memory_allocated())
     print('DONE',n,len(keys),round(time.monotonic()-t,2),flush=True)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',type=int,choices=DEV,required=True)
+    p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',type=int,choices=SPLIT,required=True)
     p.add_argument('--src',required=True);p.add_argument('--out',required=True)
     p.add_argument('--arms',nargs='+',choices=CASES,default=CASES);a=p.parse_args()
     for n in a.scan:select32(n,a.out,a.src,a.arms)
