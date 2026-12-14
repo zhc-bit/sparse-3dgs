@@ -98,6 +98,7 @@ def bundle(version):
                             D['seeds'].append(dict(stage=s,scan=n,metric=metric,method=main,ref=k,mean=v.mean(),
                                deviation=v.std(ddof=1),lowest=v.min(),highest=v.max(),raw_sd=a.std(ddof=1),
                                above=int((v>0.).sum()),below=int((v<0.).sum()),values=' '.join(map(str,v))))
+    r=folder('R36')
     dest=r/f'closure-v{version}';dest.mkdir()
     tables={}
     for k,v in sorted(D.items()):
