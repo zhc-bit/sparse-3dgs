@@ -1,6 +1,6 @@
 """R39E. Score a sealed Gaussian field only. Equal cameras, masks and depth conventions as R34."""
 from .r34_fov import (target,ready,bank34,span,SIDE,raster_self_check,test_ssim,msha,
-    measure,scaled,source,get,receipt)
+    measure,scaled,source,receipt as prior39)
 from .r34_atlas import pts,unpack
 from .r39_state import *
 from .r32_sources import camera
@@ -36,11 +36,11 @@ def evaluate39(n,ns,src,tag,lock,arms):
     data={k:io.sha(root/(k+'.json')) for k in ('eligibility','image','depth')}
     sanity=dict(raster=raster_self_check(torch),ssim=test_ssim())
     bank,proof,old,hh=bank34(n,ns,root)
-    prior=receipt(n,'34X' if ns==DEV else '34XT')[1]
+    prior=prior39(n,'34X' if ns==DEV else '34XT')[1]
     assert prior['proof']==proof and prior['data']==data
     es=camera(n,SOURCES)[1];poses={v:span(es,e) for v,k,e,*_ in bank}
     for key in arms:
-        ident=dict(lock=lock,data=data,proof=proof,key=key,script=io.sha(Path(__file__)),grid=receipt(n,ref)[2])
+        ident=dict(lock=lock,data=data,proof=proof,key=key,script=io.sha(Path(__file__)),grid=prior39(n,ref)[2])
         path=d/(key+'-stage.json')
         if path.exists():
             q=io.read(path);assert q['ident']==ident
@@ -66,7 +66,7 @@ def evaluate39(n,ns,src,tag,lock,arms):
         print('VIEWS39',n,key,*[round(float(np.mean([x[j] for x in fg])),7) for j in
             ('L5','L200','psnr','ssim','miss_rate')],round(time.monotonic()-t,2),flush=True)
     finish39(n,tag,d,files,__file__,t,src=src,arms=arms,lock=lock,type='readout',
-        data=data,proof=proof,manifest=hh,sanity=sanity,grid=receipt(n,ref)[2])
+        data=data,proof=proof,manifest=hh,sanity=sanity,grid=prior39(n,ref)[2])
 if __name__=='__main__':
     a,ns=args39(['src']);lock=freeze39([a.src],ns);arms=receipt39(ns[0],a.src)[1]['arms']
     for n in a.scan:evaluate39(n,ns,a.src,a.out,lock,arms)
