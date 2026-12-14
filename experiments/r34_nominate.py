@@ -110,7 +110,7 @@ def nominate(n,tag,lock):
     table(d/'nomination.csv',rows)
     archive(d,files,'bank',A=arr(A),B=arr(B),allow=arr(allow),overlap=arr(overlap))
     archive(d,files,'ranking',**record)
-    finish(n,tag,d,files,__file__,lock=lock,photos=hs,arms=list(ranking),n=z,k=k,seconds=time.monotonic()-t)
+    finish(n,tag,d,files,__file__,lock=lock,photos=hs,arms=list(ranking),candidates=z,k=k,seconds=time.monotonic()-t)
     print('DONE',n,int(overlap.sum()),z,k,round(time.monotonic()-t,2),flush=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',type=int,choices=SPLIT,required=True)

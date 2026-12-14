@@ -34,7 +34,7 @@ def lock_metric(n,tag,src,h):
     Y,valid,smooth,proof=ground34(n,w)
     a,b,eligible,overlap=[r[k] for k in ('A','B','allow','overlap')]
     a=a.astype('f8')*1000;b=b.astype('f8')*1000
-    assert int(eligible.sum())==q['n'] and (eligible<=overlap).all()
+    assert int(eligible.sum())==q['candidates'] and (eligible<=overlap).all()
     keep=T(eligible,torch.bool)
     ids={};rows=[]
     for part,selection in [('all',valid),('stable',smooth)]:
@@ -44,9 +44,9 @@ def lock_metric(n,tag,src,h):
         for name,other,x in [('keep',a,eligible),('crop',b,eligible),('half',.5*(a+b),eligible),
                 ('perfect',b,eligible&(abs(b-Y)<abs(a-Y)))]:store(name,'all',x,other)
         for name,vals in z.items():
-            assert vals.shape==(q['n'],)
+            assert vals.shape==(q['candidates'],)
             x=torch.zeros_like(keep,dtype=torch.float32);x[keep]=T(vals)
-            for k,size in [('auto',q['k']),('pct01',q['n']//100),('pct05',q['n']//20),('pct20',q['n']//5)]:
+            for k,size in [('auto',q['k']),('pct01',q['candidates']//100),('pct05',q['candidates']//20),('pct20',q['candidates']//5)]:
                 if part=='all':
                     m=arr(choose_top(x,keep,size))
                     if name=='protected' and k=='auto':assert np.array_equal(m,arr((x>0)&keep))
