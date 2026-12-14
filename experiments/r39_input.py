@@ -75,7 +75,7 @@ def neutral39(w,net):
         fb=(sample(back,q)-uv).norm(dim=-1)
         epi=abs(((q-center)*v).sum(-1))
         spot=ok&valid&(t0>.1)&(epi<=.75)&(abs(y)<150.)
-        cycle=spot&(sample(other,q)>.999)&(fb<=1.)
+        cycle=spot&(sample(other.float(),q)>.999)&(fb<=1.)
         weight=(1.+(epi/.45).square()+(fb/.6).square()).reciprocal()
         pairs[i,j]=dict(zero=torch.where(ok,d,z[i]),neutral=cycle,cycle_score=weight,fb=fb)
         rows.append(dict(i=i,j=j,valid=int(valid.sum()),epipolar=int(spot.sum()),kept=int(cycle.sum()),
