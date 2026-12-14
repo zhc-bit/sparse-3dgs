@@ -27,7 +27,7 @@ def decomp38(n,label,v,idx,err,base,metric):
     return [dict(scan=n,arm=label,camera=v,subset='side' if v in SIDE else 'other',
        zone=ZONE[i//5],bin=['one','five','wrong','miss','unmeasured'][i%5],
        count=int(r[0]),parent=r[1],sse=r[2],dpsnr=r[3]) for i,r in enumerate(agg) if r[0]>0]
-def angular38(n,cam,e,model):
+def angular38(n,cam,e,model,k=None):
     M,ctx,Z=model
     G=query(cam,M);lay=live37(ctx,e)
     torch.cuda.synchronize();t=time.monotonic()
@@ -58,11 +58,11 @@ def score38(n,ns,src,tag,lock,w,model,arms,files,emit,start,code,extra):
             cam=calibration(lattice(k,1),e,1200,1600);pose=span(es,e)
             aux=geometry(w,n,(v,k,e,im,y,dict(sets)),hashes);mask=sets['fg'][0]
             errs={};rows=[];zones=[];hs=[];ids={}
-            for f,arm,g,meta in emit(n,cam,e,model):
+            for f,arm,g,meta in emit(n,cam,e,model,k):
                 label=f+'_'+arm
                 torch.cuda.synchronize();t=time.monotonic()
-                out=render(cam,*g);z=depth32(out);rgb=out['rgb'];alpha=out['alpha']
-                torch.cuda.synchronize();dt=time.monotonic()-t
+                out=g if isinstance(g,dict) else render(cam,*g);z=depth32(out);rgb=out['rgb'];alpha=out['alpha']
+                torch.cuda.synchronize();dt=meta.get('combined_ms',(time.monotonic()-t)*1.e3)*.001
                 h=dict(scan=n,arm=label,view=v,median=msha(z),alpha=msha(alpha),rgb=msha(rgb))
                 assert all(h[key]==ref[f,v][key] for key in ('median','alpha')),(n,v,label)
                 hs.append(h)
