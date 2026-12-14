@@ -2,7 +2,8 @@
 from .r34_budget import *
 from .r33_adapt import axes_digest
 from .r33_light import signature
-RULES='regular random opacity mass joint exchange'.split()
+LOCAL='uniform localmass cover ordered'.split()
+RULES='regular random opacity mass joint exchange'.split()+LOCAL
 def optical_field(n,src):
     # Only positions, rotations and physical scales from the pre-photometric candidate set.
     # Ignore the optimized color and density. They do not influence this solver.
@@ -44,12 +45,18 @@ def allocate(n,tag,src,photo,keys,lock,fraction):
     precise();t=time.monotonic();torch.cuda.reset_peak_memory_stats()
     verify_stack(n,lock)
     if existing34(n,tag,keys,lock,fraction):return
-    d=out(n,tag);files={};engine=engine34(d);tests=test_device(engine)
+    d=out(n,tag);files={};local=bool(set(keys)&set(LOCAL))
+    if local:
+        from .r34_cell import engine_cell,check_cell,select_cell
+        assert set(keys)<=set(LOCAL)
+        engine=engine_cell(d);tests=check_cell(engine)
+    else:engine=engine34(d);tests=test_device(engine)
     print('TEST',n,tests,flush=True)
     w,H,ids=optical_field(n,src)
     Y,mask=construct(n,photo,None)[-2]['combined']
     trace=[];info=[];rates=[];states={}
-    G,f0,bank,fixed=select34(engine,n,w,H,Y,mask,fraction,keys,trace)
+    if local:G,f0,bank,fixed=select_cell(engine,n,w,H,Y,mask,fraction,keys,trace,d)
+    else:G,f0,bank,fixed=select34(engine,n,w,H,Y,mask,fraction,keys,trace)
     table(d/'trace.csv',trace)
     print('TARGET',n,int(mask.sum()),len(G[0]),fraction,round(time.monotonic()-t,1),flush=True)
     for key in keys:
