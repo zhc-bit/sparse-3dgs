@@ -17,7 +17,7 @@ def prepare39(trip,policy):
         h,w=rgb.shape[:2];assert (h,w)==(1200,1600) and rgb.dtype==np.uint8
         if policy=='raw':
             photos.append(rgb);ks.append(k);continue
-        assert policy=='matched'
+        assert policy in ('matched','shared')
         # Use the projection precision and the centered inscribed aperture used by
         # the frozen posed baseline. No call to the baseline network or its output.
         P=(k@e[:3]).astype('f4')
@@ -32,6 +32,13 @@ def prepare39(trip,policy):
         # Rectified pinhole projection. Use the digital center at half resolution.
         ks.append(np.array([[float(f),0.,b/2.],[0.,float(f),h0/2.],[0.,0.,1.]]))
     assert len(set(q.shape for q in photos))==1
+    if policy=='shared':
+        # A calibration-only numerical control. Equal averaging, no predicted
+        # support, no use of sparse reconstruction or reference cameras.
+        scale=photos[0].shape[1]/512.
+        focals=torch.tensor([a[0,0]/scale for a in ks],dtype=torch.float32,device='cpu')
+        f=float(focals.mean().log().exp())*scale
+        for a in ks:a[0,0]=a[1,1]=f
     return np.stack(ks),E,photos,hashes
 def run_network39(model,api,trip,trace,hook=None):
     K,E,rgb,hs=trip;size=rgb[0].shape[:2]
