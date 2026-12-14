@@ -180,7 +180,7 @@ def run_pull(n,tag,base,keys,lock):
                 print('CONTROL',float((axis-T(x['axis'])).abs().max()),float(np.mean(np.abs(pack['z']-x['z']))),flush=True)
             rate.update(**info,geometry_s=t1-tk,mean_delta=float(err.mean()),max_delta=float(err.max()),
                over1=int((err>1).sum()),over2=int((err>2).sum()),geom=digest(geo[:3]),count=int(valid.sum()))
-            archive(d,files,key+'-motion',shift=arr(v),d=arr(D),b=arr(B))
+            archive(d,files,key+'-motion',shift=arr(v),diagonal=arr(D),rhs=arr(B))
             q=dict(identity=ident,rate=rate,state=rec,controls=obs,solver=sl,
                 outputs={k:files[k] for k in [key+'.npz',key+'-motion.npz']},
                 checks=ch,trace=tr,paint=pa,source=so,exp=ex)
