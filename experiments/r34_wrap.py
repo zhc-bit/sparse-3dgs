@@ -12,7 +12,8 @@ BAD='34BNominate 34EPrime 34EProbe 34EProbeFirst 34G 34S 34SProbe 34SLoad1 34SLo
 SKIPPED=('34EField 34EFieldFirst 34EResponse 34EResponseFirst 34ESolve 34ESolveFirst '
  '34GCache 34GDTU 34GFull 34GGrid 34PS 34PSCache 34PSDTU 34PSFull 34PSGrid '
  '34SCache 34SDTU 34SFull 34SGrid').split()
-FAILED={**dict.fromkeys(BAD,1),**dict.fromkeys(SKIPPED,71)}
+FAILED={**dict.fromkeys(BAD,1),**dict.fromkeys(SKIPPED,71),'34XTImage':1,'34XT':71,'34TGap':71}
+RESUMED={'34XTImage':'34XTImageB','34XT':'34XTB','34TGap':'34TGapB'}
 RECOVERED={'34E'+k for k in ('Probe','Response','Field','Solve')}
 REQUIRED=('34EInput 34EPrimeR 34EFull 34MFull 34ResolvedDTU 34KDTU 34KStandalone '
  '34Zone 34TSnapshot 34SCheck1 34SCheck2 34PAFull 34PADTU 34PBFull 34GrFull').split()
@@ -196,7 +197,10 @@ def bundle(version,pre=False):
     actual={k:v for k,v in rc.items() if v}
     assert not (set(actual.items())-set(FAILED.items())),(set(actual.items())-set(FAILED.items()))
     if not pre:assert actual==FAILED,(set(actual.items())^set(FAILED.items()))
-    for s in REQUIRED+([] if pre else FINAL):assert rc.get(s)==0,(s,rc.get(s))
+    for s in REQUIRED+([] if pre else FINAL):
+        run=RESUMED.get(s,s)
+        assert rc.get(run)==0,(s,run,rc.get(run))
+        if run!=s:assert rc[s]==FAILED[s]
     index=defaultdict(dict);D=defaultdict(list);required={};missing=[];versions=defaultdict(set)
     def include(p,h):
         p=scoped(p)
@@ -215,7 +219,8 @@ def bundle(version,pre=False):
             assert rc.get(s+'Verified')==rc.get(s+'Other')==0,s
         else:
             if pre and s not in rc:continue
-            assert rc.get(s)==0,(s,rc.get(s))
+            run=RESUMED.get(s,s)
+            assert rc.get(run)==0,(s,run,rc.get(run))
         q=io.read(p);n=int(p.parent.name[4:])
         assert n in SPLIT and q['stage']==s and q['scan']==n
         assert q['code'] in versions,(s,n,q['code'])
@@ -265,7 +270,7 @@ def bundle(version,pre=False):
         for path in p.parent.glob('*.csv'):assert path.name in q['files'],path
         add('stages',s,dict(scan=n,code=q['code'],seal=index[s][str(n)],files=len(q['files']),
             seconds=q.get('seconds',q.get('elapsed')),peak=q.get('peak'),rc=0,
-            recovery=(s+'Verified+'+s+'Other' if s in RECOVERED else None),arms=len(q.get('arms',[]))))
+            recovery=(s+'Verified+'+s+'Other' if s in RECOVERED else RESUMED.get(s)),arms=len(q.get('arms',[]))))
         if s in ('34M','34MT'):
             from .r34_matcha import identification
             models=q['models'];assert identification(n,s)[1]==models;assert set(models)=={'native','shared_native'}
