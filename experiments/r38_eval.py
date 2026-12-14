@@ -39,8 +39,8 @@ def angular38(n,cam,e,model,k=None):
             meta=dict(prepare_ms=dt*1.e3,changed=float((diff>1./255.).float().mean()),
                 change=float(diff.mean()),hull=float(D.sqrt().mean()))
             yield f,name,compose36(set_rgb(G,col),L),meta
-def score38(n,ns,src,tag,lock,w,model,arms,files,emit,start,code,extra):
-    d=out38(n,tag);ref=refs38(n,ns)
+def score38(n,ns,src,tag,lock,w,model,arms,files,emit,start,code,extra,refs=refs38):
+    d=out38(n,tag);ref=refs(n,ns)
     root=target(ns);assert ready(ns)==io.read(root/'eligibility.json')
     sanity=dict(raster=raster_self_check(torch),ssim=test_ssim())
     data={k:io.sha(root/(k+'.json')) for k in ('eligibility','image','depth')}
