@@ -89,7 +89,34 @@ def main():
                 w.writerow((n,it,float(v[2]),loss,len(v[7].gaussians.get_xyz),time.monotonic()-tic,
                     torch.cuda.max_memory_allocated()))
         return log(*v,**kw)
+    # The vendor's opacity reset creates an extra parameter and leaves detached
+    # optimizer keys. Snapshot only the active groups using the usual positional
+    # PyTorch state indices. Never modify the optimizer or its live parameter list.
+    capture=train.GaussianModel.capture
+    def checkpoint(pc):
+        from types import SimpleNamespace
+        opt=pc.optimizer
+        groups=[];mapping={};states={}
+        for g in opt.param_groups:
+            keys=[]
+            for p in g['params']:
+                assert id(p) not in mapping
+                j=len(mapping);mapping[id(p)]=j;keys.append(j)
+                if p in opt.state:states[j]=opt.state[p]
+            groups.append(dict(g,params=keys))
+        assert len(mapping)==6
+        discarded=sum(id(p) not in mapping for p in opt.state)
+        assert len(states)+discarded==len(opt.state)
+        pack=dict(state=states,param_groups=groups)
+        proxy=SimpleNamespace(**vars(pc))
+        proxy.spatial_lr_scale=float(pc.spatial_lr_scale)
+        proxy.optimizer=SimpleNamespace(state_dict=lambda:pack)
+        bundle=capture(proxy)
+        assert len(bundle)==12 and bundle[10] is pack
+        print('NONMUTATING_SNAPSHOT',len(states),discarded,flush=True)
+        return bundle
+    train.GaussianModel.capture=checkpoint
     train.Scene.__init__=inspect;train.Scene.save=export;train.training_report=report
-    train.training(lp.extract(a),op.extract(a),pp.extract(a),[7000],[7000],[3500],None)
+    train.training(lp.extract(a),op.extract(a),pp.extract(a),[7000],[7000],[1500,3500,5500],None)
     print('DONE',n,round(time.monotonic()-tic,2),flush=True)
 if __name__=='__main__':main()
