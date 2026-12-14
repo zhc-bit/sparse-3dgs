@@ -4,7 +4,7 @@ Matched support compared on fixed camera-space identities. No prediction output 
 from .r32_off import *
 from .r22_surfel import render as draw
 @torch.no_grad()
-def observe(n,tag,src,lock):
+def observe(n,tag,src,lock,eval_name=None):
     for k,h in lock.items():assert receipt(n,k)[2]==h[str(n)]
     precise();t=time.monotonic()
     d=out(n,tag);s=receipt(n,src)[1];parent=s['correspondence'];p=receipt(n,parent)[1]
@@ -36,7 +36,7 @@ def observe(n,tag,src,lock):
                     to_behind=int((accurate&(x>y+5.)).sum()),to_near20=int((accurate&(x<y-20.)).sum())))
     table(d/'real.csv',rows);table(d/'support.csv',support)
     R,Y,parts,_,_,_,proof=cohort(n,d)
-    H=get(n,src+'Eval','hits');A=get(n,parent+'Eval','hits')
+    H=get(n,eval_name or src+'Eval','hits');A=get(n,parent+'Eval','hits')
     scores=[];files={}
     for kind in ['median','mesh','expected']:
         V={k:T(H[kind+'_'+k],Y.dtype) for k in keys}
@@ -54,8 +54,12 @@ def observe(n,tag,src,lock):
     print('DONE',n,len(rows),len(scores),round(time.monotonic()-t,2),flush=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--scan',nargs='+',choices=SPLIT,type=int,required=True)
-    p.add_argument('--src',required=True);p.add_argument('--out',required=True);a=p.parse_args()
+    p.add_argument('--evaluation');p.add_argument('--src',required=True);p.add_argument('--out',required=True);a=p.parse_args()
     base=receipt(a.scan[0],a.src)[1]['correspondence']
     ns=DEV if set(a.scan)<=set(DEV) else TRANSFER;assert set(a.scan)<=set(ns)
-    locks={k:freeze(k,ns) for k in [a.src,a.src+'Eval',base,base+'Eval']}
-    for n in a.scan:observe(n,a.out,a.src,locks)
+    eval_name=a.evaluation or a.src+'Eval'
+    locks={k:freeze(k,ns) for k in [a.src,eval_name,base,base+'Eval']}
+    for n in a.scan:
+        scored=receipt(n,eval_name)[1]
+        assert scored['inputs']==a.src and scored['lock']==locks[a.src]
+        observe(n,a.out,a.src,locks,eval_name)
