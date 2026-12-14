@@ -176,10 +176,17 @@ def fake33(engine):
     s=.004+.009*r(t,2);color=r(t,3)
     opacity=.86*r(t,1);opacity[::4]=.003
     scenes=[]
-    for i in (1,3,-3):
-        data,z=incidence(engine,K,np.eye(4),a,b,(X,Q,s,color,opacity),i)
+    for i,wider in ((1,False),(3,False),(-3,False),(-3,True)):
+        S=s.clone()
+        if wider:S[::5]*=4.
+        data,z=incidence(engine,K,np.eye(4),a,b,(X,Q,S,color,opacity),i)
+        z.update(wide=wider)
         assert z['changed']<=max(1,z['n']*.005) and z['mean_c']<.0003,z
-        assert z['reversal']>0 and z['screen']>0;scenes.append(z)
+        assert z['screen']>0,z
+        # At one third resolution these small disks are entirely screen-filtered.
+        if i<0 and not wider:assert z['reversal']==0 and z['screen']==z['events'],z
+        else:assert z['reversal']>0,z
+        scenes.append(z)
     return scenes
 @torch.no_grad()
 def verify(n,tag):
