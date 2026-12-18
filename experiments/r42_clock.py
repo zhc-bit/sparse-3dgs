@@ -104,6 +104,10 @@ def sfm(s,v,m,d):
     stamp(d,'sfm-artifacts',io.read(v/'round2-sfm.json'))
 
 def align(a,v,m,d,start,events):
+    # Upstream appends a relative directory, but its module is imported before
+    # switching to the per-trial chart working directory.
+    path=str(REPO/'Depth-Anything-V2')
+    if path not in sys.path:sys.path.insert(0,path)
     from matcha.pointmap import depthanythingv2 as module
     from matcha.dm_trainers import charts_alignment as ca
     original=module.apply_depthanything;load=module.load_model;train=ca.align_charts_in_parallel
