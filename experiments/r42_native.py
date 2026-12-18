@@ -12,10 +12,14 @@ from contextlib import nullcontext
 def estimate(trip,api,model,net,m,d):
     rows=[];network=[]
     def save_grid(r,ii,res):
-        ideal=cal.resize(trip[0][ii],trip[2][0].shape[:2],(res*3//4,res))
+        # run_network39 restores ascending source order (argsort) before invoking this hook.
+        # The apply() wrapper checked raw input order before that permutation.
+        ordered=sorted(ii)
+        ideal=cal.resize(trip[0][ordered],trip[2][0].shape[:2],(res*3//4,res))
+        np.testing.assert_allclose(r['E'],trip[1][ordered],rtol=0,atol=1e-7)
         delta=float(abs(ideal-r['K']).max())
-        assert delta<.0005
-        network.append(dict(ii=ii,res=res,max_error=delta,K=r['K'].tolist()))
+        assert delta<.0005,(ii,res,delta)
+        network.append(dict(ii=ii,readout=ordered,res=res,max_error=delta,K=r['K'].tolist()))
     with k.kernel39('strict'),patch.object(front,'apply',cal.apply):
         w,basis=front.run_network39(model,api,trip,rows,save_grid)
     table(d/'sensors.csv',rows);io.put(d/'intrinsics.json',network)
