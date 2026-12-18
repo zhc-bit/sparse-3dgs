@@ -47,10 +47,17 @@ def controlled(a):
             # when exercising the explicit negative control.
             original=runpy.run_path
             def script(path,*args,**kw):
-                assert str(path).endswith('mast3r/run_mast3r.py')
+                current=Path(path).resolve(strict=True)
+                if current==(C.REPO/'scripts/run_sfm.py').resolve(strict=True):
+                    assert 'sfm_wrapper' not in logs and 'sfm_call' not in logs
+                    logs['sfm_wrapper']=check(plan['sfm'])
+                    return original(path,*args,**kw)
+                assert current==(C.REPO/'mast3r/run_mast3r.py').resolve(strict=True),str(current)
+                assert 'sfm_wrapper' in logs and 'sfm_call' not in logs
                 choose(plan['sfm']);logs['sfm_call']=check(plan['sfm'])
                 return original(path,*args,**kw)
             with patch.object(runpy,'run_path',script):sfm0(src,v,m,d)
+            assert 'sfm_wrapper' in logs and 'sfm_call' in logs
             logs['sfm_end']=check(plan['sfm'])
         def align(a,v,m,d,start,events):
             choose(plan['align']);logs['align']=check(plan['align'])
