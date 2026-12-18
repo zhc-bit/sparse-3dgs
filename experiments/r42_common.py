@@ -23,7 +23,7 @@ def block(depth,world):
 @torch.no_grad()
 def compare(n):
     assert n in DEV
-    p=folder('C')/f'scan{n}';d=p/'audit';d.mkdir(exist_ok=True)
+    p=folder('C')/f'scan{n}';outdir=p/'audit';outdir.mkdir(exist_ok=True)
     repo=folder('R2')/'src/MAtCha-official'
     os.chdir(scoped(p/'M0/work'))
     if str(repo) not in sys.path:sys.path[:0]=[str(repo),str(repo/'2d-gaussian-splatting')]
@@ -91,17 +91,17 @@ def compare(n):
             for stage,v in [('pre_scaled',scale/d),('prior',z),('chart',after),('init_xyz',actual),('chart_xyz',late)]:
                 record.append(dict(scan=n,view=view,arm=arm,stage=stage,common=int(use.sum()),
                     total=len(use),source_mask=digest(use),**stats(v[use]-ref[use])))
-    table(d/'common.csv',record);table(d/'depth-closure.csv',diagnostic)
+    table(outdir/'common.csv',record);table(outdir/'depth-closure.csv',diagnostic)
     for arm in tags:
         for stage,z,xyz in [('prior','actual_xyz','xyz'),('chart','actual_pts','pts')]:
-            b=banks[arm];out=d/(arm+'-'+stage+'.ply')
+            b=banks[arm];out=outdir/(arm+'-'+stage+'.ply')
             dest=r7_mesh.write_mesh(out,[block(a,v) for a,v in zip(b[z],b[xyz])])
             meshes[arm+'-'+stage]=dest
             rows=[r for r in record if r['stage']==stage and r['arm']==arm]
             print('PAIR42',n,arm,stage,*(round(float(np.mean([r[f] for r in rows])),6)
               for f in ('mae','med','in5','in20','cap')),dest['vertices'],flush=True)
-    io.put(d/'source-mesh.json',dict(meshes=meshes,source={k:io.sha(p/k/'alignment.json') for k in tags},
-        common=io.sha(d/'common.csv'),closure=io.sha(d/'depth-closure.csv'),script=io.sha(Path(__file__))))
+    io.put(outdir/'source-mesh.json',dict(meshes=meshes,source={k:io.sha(p/k/'alignment.json') for k in tags},
+        common=io.sha(outdir/'common.csv'),closure=io.sha(outdir/'depth-closure.csv'),script=io.sha(Path(__file__))))
 if __name__=='__main__':
     torch.set_num_threads(2);cv2.setNumThreads(1)
     for n in DEV:compare(n)
