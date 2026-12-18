@@ -26,7 +26,7 @@ def verify(n,key):
     assert row['trace_sha']==info['trace'] and row['mesh']==io.sha(mesh)==info['request']['mesh']
     assert met['inputs']==trace['inputs'] and met['inputs']['mesh']==row['mesh']
     assert met['inputs']['seed']==23 and met['inputs']['density_mm']==.2 and met['inputs']['scan']==n
-    assert abs(row['keep']-met['chamfer_mm'])<1.e-9 and trace['adapter']['sampler']==io.sha(ev.sf.__file__)
+    assert abs(row['keep']-met['chamfer_mm'])<1.e-9 and trace['adapter']['sampler']==io.sha(Path(ev.sf.__file__))
     stl=folder('R3')/f'data/dtu_mesh_eval/Points/stl/stl{n:03d}_total.ply'
     io.verified(stl,met['inputs']['truth'][stl.name])
     assert trace['mode']=='r10_prioritized_gpu'
