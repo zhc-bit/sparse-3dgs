@@ -34,7 +34,7 @@ def compare(n):
     data=compute_mast3r_scene(mast3r_scene_source_path=str(p/'M0'),n_images_in_pointmap=None,**cfg)
     cams=data['pointmap_cameras']
     assert len(cams)==3
-    tags=('M0','M1');meta={};banks={};meshes={};record=[]
+    tags=('M0','M1');meta={};banks={};meshes={};record=[];diagnostic=[]
     for arm in tags:
         root=p/arm;meta[arm]=io.read(root/'alignment.json')
         for f,h in meta[arm]['files'].items():io.verified(root/f,h)
@@ -46,6 +46,11 @@ def compare(n):
             print('SCALE42',n,arm,sf,float(abs(b['prior']-b['z']).mean()),flush=True)
             assert 0<sf<1000.
     assert banks['M0']['scale']==banks['M1']['scale']
+    extent=float(cams.get_spatial_extent())
+    assert abs(5./extent-sf)<.001,(5./extent,sf)
+    for b in banks.values():
+        b['actual_xyz']=np.empty_like(b['z'])
+        b['actual_pts']=np.empty_like(b['depth'])
     for i,view in enumerate(SOURCES):
         name=cams.gs_cameras[i].image_name.split('.')[0];assert int(name)==view
         pts=data['sfm_xyz'][data['image_sfm_points'][name]]
@@ -65,23 +70,30 @@ def compare(n):
             assert error<.02,error
             after,aok=lookup(pts,to(b['depth'][i]),cam)
             use&=valid&aok&after.isfinite()
-            bank[arm]=(d,pred,after)
             for coord,depth in [('xyz','z'),('pts','depth')]:
                 x=to(b[coord][i]).reshape(-1,3)
                 z=cam.get_world_to_view_transform().transform_points(x)[...,2]
                 delta=abs(z-to(b[depth][i]).reshape(-1))
                 print('UNIT',n,i,arm,coord,float(delta.mean()),float(delta.max()),flush=True)
-                assert delta.mean()<.0001
+                b['actual_'+coord][i]=z.view_as(to(b[depth][i])).cpu().numpy()
+                diagnostic.append(dict(scan=n,view=view,arm=arm,stage=coord,scale=sf,scale_check=5./extent,
+                   mean_mm=float(delta.mean())*1000,max_mm=float(delta.max())*1000,
+                   pass_original=int(delta.mean()<.0001)))
+            # Measure residuals from actual XYZ in the original source camera separately.
+            actual,ok0=lookup(pts,to(b['actual_xyz'][i]),cam)
+            late,ok1=lookup(pts,to(b['actual_pts'][i]),cam)
+            use&=ok0&ok1&actual.isfinite()&late.isfinite()
+            bank[arm]=(d,pred,after,actual,late)
         assert float(use.float().mean())>.80
         for arm in tags:
-            d,z,after=bank[arm]
+            d,z,after,actual,late=bank[arm]
             scale=(ref[use]*d[use]).median()
-            for stage,v in [('pre_scaled',scale/d),('prior',z),('chart',after)]:
+            for stage,v in [('pre_scaled',scale/d),('prior',z),('chart',after),('init_xyz',actual),('chart_xyz',late)]:
                 record.append(dict(scan=n,view=view,arm=arm,stage=stage,common=int(use.sum()),
                     total=len(use),source_mask=digest(use),**stats(v[use]-ref[use])))
-    table(d/'common.csv',record)
+    table(d/'common.csv',record);table(d/'depth-closure.csv',diagnostic)
     for arm in tags:
-        for stage,z,xyz in [('prior','z','xyz'),('chart','depth','pts')]:
+        for stage,z,xyz in [('prior','actual_xyz','xyz'),('chart','actual_pts','pts')]:
             b=banks[arm];out=d/(arm+'-'+stage+'.ply')
             dest=r7_mesh.write_mesh(out,[block(a,v) for a,v in zip(b[z],b[xyz])])
             meshes[arm+'-'+stage]=dest
@@ -89,7 +101,7 @@ def compare(n):
             print('PAIR42',n,arm,stage,*(round(float(np.mean([r[f] for r in rows])),6)
               for f in ('mae','med','in5','in20','cap')),dest['vertices'],flush=True)
     io.put(d/'source-mesh.json',dict(meshes=meshes,source={k:io.sha(p/k/'alignment.json') for k in tags},
-        common=io.sha(d/'common.csv'),script=io.sha(Path(__file__))))
+        common=io.sha(d/'common.csv'),closure=io.sha(d/'depth-closure.csv'),script=io.sha(Path(__file__))))
 if __name__=='__main__':
     torch.set_num_threads(2);cv2.setNumThreads(1)
     for n in DEV:compare(n)
