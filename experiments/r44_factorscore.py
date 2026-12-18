@@ -93,7 +93,8 @@ def aggregate(rows,chain):
             for metric in ['correct','wrong_case','empty_emit','hit1','hit5','approved','selected','quality','any_best']:
                 change=[z[b][metric]-z[a][metric] for a,b in comparisons]
                 effects.append(dict(group=name,factor=factor,endpoint=metric,pairs=z['000']['pairs'],
-                    mean=sum(change)/len(change),**{a+'_'+b:v for (a,b),v in zip(comparisons,change)}))
+                    mean=sum(change)/len(change),contrasts=' '.join(a+'_'+b for a,b in comparisons),
+                    **{'change'+str(i):v for i,v in enumerate(change)}))
     return stat,effects
 def main():
     p=argparse.ArgumentParser()
