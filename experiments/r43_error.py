@@ -65,13 +65,7 @@ def strata(rgb,fg):
     edge=cv2.morphologyEx(fg.astype('u1'),cv2.MORPH_GRADIENT,np.ones((7,7),'u1')).astype(bool)
     return {'all':np.ones(fg.shape,bool),'low':L<180,'mid':(L>=180)&(L<600),'high':L>=600,
             'white':bright,'nonwhite':~bright,'contour':edge,'noncontour':~edge}
-def compare(x,y):
-    for key in x:
-        if key in y and key not in ('arm','stratum','part'):
-            if isinstance(x[key],float):
-                assert math.isclose(y[key],x[key],abs_tol=3e-7,rel_tol=1e-9),(key,y[key],x[key])
-            else:assert x[key]==y[key],(key,x[key],y[key])
-def replay(n,a,cameras,request):
+def replay(n,a,cameras,request,proofs):
     import cv2,torch
     from .r42_geo import Zones
     from .r42_serve import load,image
@@ -95,7 +89,17 @@ def replay(n,a,cameras,request):
             domain[valid]=(geo.camera(k,e,yy.double(),valid)%8)>=4
             cls=taxonomy(arr(prediction['z']),arr(prediction['alpha']),arr(yy))
             assert np.array_equal(cls>=3,arr((prediction['id']>=0)&(yy>0)))
-            error=arr((prediction['rgb'].clamp(0,1)-truth).square().mean(-1).double())
+            # R33 scalar metrics reduce HxWx3. R42 per-zone sums gather a
+            # contiguous Nx3 subset FIRST. Check both original reductions and
+            # publish the independently measured discrepancy, without tuning tol.
+            c=prediction['rgb'].clamp(0,1)
+            full=(c-truth).square().mean(-1).double()
+            packed=(c[valid]-truth[valid]).square().mean(1).double()
+            error=arr(full)
+            same=full[valid];dd=abs(same-packed)
+            eps=torch.finfo(torch.float32).eps
+            assert (dd<=8*eps*(same+packed)+1.e-35).all()
+            packed_error=error.copy();packed_error[arr(valid)]=arr(packed)
             masks=strata(arr(truth),arr(fg));regions=dict(fg=arr(fg),whole=arr(sets['whole'][0]),common=arr(domain))
             for part,selected in regions.items():
                 values={t:direct(n,a,v,part,t,error,cls,r&selected) for t,r in masks.items()}
@@ -103,7 +107,26 @@ def replay(n,a,cameras,request):
                 ref,=(m for m in old['metrics'] if m['part']==part)
                 assert allrow['pixels']==ref['pixels'] and abs(allrow['mse']-ref['mse'])<1e-9
                 assert allrow['pixels']-allrow['n_no_z']==ref['n']
-                if part=='fg':compare(allrow,archive_row(n,a,v,old))
+                if part=='fg':
+                    target_row=archive_row(n,a,v,old)
+                    grouped=direct(n,a,v,part,'all',packed_error,cls,selected)
+                    gap=[]
+                    for i,label in enumerate(LABELS):
+                        assert allrow['n_'+label]==target_row['n_'+label]==grouped['n_'+label]
+                        if i>0:gap.append(abs(target_row['s_'+label]-grouped['s_'+label]))
+                    assert max(gap)<3.e-7,(v,gap)
+                    delta=float((same-packed).sum())
+                    # no_z in the archive was a remainder from the mixed layout.
+                    remainder=target_row['s_no_z']-allrow['s_no_z']
+                    if target_row['n_no_z']:assert abs(remainder-delta)<3.e-7
+                    else:assert abs(delta)<3.e-7
+                    assert abs(target_row['sse']-allrow['sse'])<3.e-7
+                    assert abs(allrow['psnr']-target_row['psnr'])<1.e-8
+                    proofs.append(dict(scan=n,arm=a,view=v,pixels=allrow['pixels'],valid=int(valid.sum()),
+                        differing=int((dd>0).sum()),max_pixel=float(dd.max()),abs_sse=float(dd.sum()),
+                        layout_sse=delta,empty_remainder=remainder,archive_gap=max(gap),
+                        raw_gap=max(abs(target_row['s_'+k]-allrow['s_'+k]) for k in LABELS[1:]),
+                        gain_delta=allrow['gain']-target_row['gain']))
                 for group in [('low','mid','high'),('white','nonwhite'),('contour','noncontour')]:
                     for col in ['pixels','sse',*['n_'+x for x in LABELS],*['s_'+x for x in LABELS]]:
                         assert math.isclose(sum(values[t][col] for t in group),allrow[col],abs_tol=1e-7,rel_tol=1e-9)
@@ -148,15 +171,20 @@ def run(n,a,mode,pins):
             cameras[j]=item
     assert len(cameras)==25
     ident=dict(scan=n,arm=a,mode=mode,model=q['model'],archive=BUNDLE,pin=proof,**rec.metadata(__file__))
-    d=rec.path('43A-'+mode,n,a)
+    d=rec.path('43A-'+mode+('B' if mode=='replay' else ''),n,a)
     if (d/'verified.json').exists():
         rec.verify(d,ident);print('REUSE43',n,a,mode);return
     rec.put(d/'request.json',ident)
     if mode=='archive':
         rows=[archive_row(n,a,j,r) for j,r in cameras.items()];peak=0
-    else:rows,peak=replay(n,a,cameras,q)
+    else:
+        audit=[];rows,peak=replay(n,a,cameras,q,audit)
+        assert len(audit)==25
+        rec.table(d/'layout.csv',audit)
+        print('LAYOUT43',n,len(audit),sum(r['differing'] for r in audit),
+            *(max(abs(r[k]) for r in audit) for k in ('max_pixel','raw_gap','archive_gap','gain_delta')),flush=True)
     s=summarize(rows);rec.table(d/'cameras.csv',rows);rec.table(d/'scene.csv',s)
-    rec.seal(d,ident,[d/k for k in ('cameras.csv','scene.csv','request.json')],seconds=time.monotonic()-t0,peak_bytes=peak)
+    rec.seal(d,ident,[d/k for k in ('cameras.csv','scene.csv','request.json')]+([d/'layout.csv'] if mode=='replay' else []),seconds=time.monotonic()-t0,peak_bytes=peak)
     rec.verify(d,ident)
     for r in s:
         if r['stratum']=='all':
