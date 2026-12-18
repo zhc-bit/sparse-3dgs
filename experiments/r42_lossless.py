@@ -62,7 +62,7 @@ def safeinstall(tmp,dest):
     try:os.fsync(fd)
     finally:os.close(fd)
 def temp(p):
-    return NamedTemporaryFile(prefix=p.name+'.',suffix='.partial',dir=p.parent,delete=False)
+    return tempfile.NamedTemporaryFile(prefix=p.name+'.',suffix='.partial',dir=p.parent,delete=False)
 def restore(p):
     z,r=validate(p)
     assert not p.exists() and not p.is_symlink()
