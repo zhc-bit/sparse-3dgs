@@ -67,7 +67,7 @@ def run(n,arm,api,model,net,out):
     signs={key:k.rawsha(w[key]) for key in 'rgb z center keep low high delta basis'.split()}
     print('FRONT42',name,arm,round(t1-t,2),int(w['keep'].sum()),flush=True)
     t2=sync()
-    a=k.movement(w,'K',d,identity) if m is None else mask.movement(w,m,d,identity)
+    a=k.movement(w,'K',d,identity) if m is None else mask.movement(w,m['std'],d,identity)
     t3=sync()
     with torch.no_grad():
         field,counts,tests=k.surface(trip,w,a,d) if m is None else mask.surface(trip,w,a,m,d)
