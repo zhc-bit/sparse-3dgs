@@ -14,7 +14,7 @@ from . import r42_clock as C
 from .r32_sources import io,DEV,SOURCES
 SCRIPT=Path(__file__).resolve()
 ORIGINAL=Path(C.__file__).resolve()
-POLICY=dict(sfm=True,align=False,grid=False)
+POLICY=dict(sfm=True,align=True,grid=False)
 def state():
     return dict(matmul=bool(torch.backends.cuda.matmul.allow_tf32),
         precision=torch.get_float32_matmul_precision(),conv=bool(torch.backends.cudnn.allow_tf32),
@@ -22,19 +22,22 @@ def state():
         anomaly=torch.is_anomaly_enabled(),dtype=str(torch.get_default_dtype()))
 def choose(active):
     torch.backends.cuda.matmul.allow_tf32=active
+    torch.backends.cudnn.allow_tf32=active
     assert state()['matmul']==active
 def check(active):
     s=state()
     assert s['matmul']==active and s['threads']==2 and s['dtype']=='torch.float32',s
-    assert not s['anomaly']
+    assert not s['anomaly'] and s['conv']==active and s['precision']==('high' if active else 'highest')
     return s
 def digest(A):return hashlib.sha256(np.ascontiguousarray(A).tobytes()).hexdigest()
 def controlled(a):
     assert a.arm in ('M0','M1') and a.scan in DEV
-    assert a.variant=='phase' or a.front
+    assert os.environ.get('TORCH_ALLOW_TF32_CUBLAS_OVERRIDE')=='1'
+    assert os.environ.get('NVIDIA_TF32_OVERRIDE') is None
+    assert a.variant=='quality' or a.front
     if a.front:assert a.warm<=1
     plan=dict(POLICY)
-    if a.variant=='allHigh':plan['align']=True
+    if a.variant=='alignOff':plan['align']=False
     if a.variant=='sfmOff':plan['sfm']=False
     base=C.mtime;sfm0=C.sfm;align0=C.align;mesh0=C.mesh_common;mark0=C.mark
     def trial(a,m,d,b,start,events):
@@ -113,6 +116,6 @@ def main():
     p.add_argument('arm',choices=['M0','M1']);p.add_argument('scan',type=int,choices=DEV)
     p.add_argument('tag');p.add_argument('--warm',type=int,choices=[0,1,3],default=0)
     p.add_argument('--start',type=float,default=_START);p.add_argument('--front',action='store_true')
-    p.add_argument('--variant',choices=['phase','allHigh','sfmOff'],default='phase')
+    p.add_argument('--variant',choices=['quality','alignOff','sfmOff'],default='quality')
     a=p.parse_args();controlled(a)
 if __name__=='__main__':main()

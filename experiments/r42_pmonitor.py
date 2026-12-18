@@ -73,8 +73,8 @@ def run(a,n,arm,repeat):
         assert r['request']['scan']==n and r['request']['arm']==arm and r['request']['repeat']==rep
         assert r['request']['module']==ident['worker']
         proof=r['result']['phase_audit']
-        assert proof['phase']==dict(sfm=True,align=False,grid=False)
-        assert proof['variant']=='phase' and proof['base']==sha(Path(__file__).with_name('r42_clock.py'))
+        assert proof['phase']==dict(sfm=True,align=True,grid=False)
+        assert proof['variant']=='quality' and proof['base']==sha(Path(__file__).with_name('r42_clock.py'))
         for k in ('sfm','chart'):
             rel=part+'/'+k+'-artifacts.json'
             receipts[rel]=sha(target/rel)

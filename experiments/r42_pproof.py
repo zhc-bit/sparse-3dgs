@@ -17,7 +17,7 @@ def audit(n,arm,d,front):
     a=o['phase_audit'];policy=a['phase'];s=a['state']
     assert a['base']==io.sha(pc.ORIGINAL)
     assert q['module']==io.sha(pc.SCRIPT)
-    if not front:assert policy==pc.POLICY and a['variant']=='phase'
+    if not front:assert policy==pc.POLICY and a['variant']=='quality'
     for key in ['sfm','sfm_call','sfm_end']:
         assert s[key]['matmul']==policy['sfm']
     for key in ['align','align_call','align_end','priors','charts','depth_weights','fit22','fit25','fit28']:
@@ -74,12 +74,13 @@ def check(n,arm,tag,front):
     if out.exists():assert io.read(out)==meta
     else:io.put(out,meta)
     print('MATH42',n,arm,len(data),meta['exact'],io.sha(out),flush=True)
-    if data[0]['variant']=='phase':assert meta['exact']
+    if data[0]['variant']=='quality':assert meta['exact']
 def dry():
     import torch
     from . import r42_clock
     assert r42_clock.SCRIPT==pc.ORIGINAL and len(DEV)==4
     torch.set_num_threads(2)
+    assert pc.POLICY==dict(sfm=True,align=True,grid=False)
     for start in (True,False):
         torch.backends.cuda.matmul.allow_tf32=start
         for k in ['sfm','align','grid','sfm','align','grid']:
