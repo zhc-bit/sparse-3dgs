@@ -42,7 +42,7 @@ def controlled(a):
     base=C.mtime;sfm0=C.sfm;align0=C.align;mesh0=C.mesh_common;mark0=C.mark
     def trial(a,m,d,b,start,events):
         assert not any(b.iterdir())
-        logs={};depth=[];anchors=[]
+        logs={};depth=[];anchors=[];images=[];tensors=[]
         def sfm(src,v,m,d):
             logs['incoming']=state();choose(plan['sfm'])
             logs['sfm']=check(plan['sfm'])
@@ -79,10 +79,20 @@ def controlled(a):
                     depth.append((opts['disp'].detach().clone(),z.detach().clone()))
                     anchors.append(opts['pts'].detach().clone())
                     return z
-                with patch.object(mod,'fit_depth_to_point_cloud',observed):
+                transform=mod.DepthAnythingV2.image2tensor
+                predict=mod.apply_depthanything
+                def tensor_call(self,*xs,**ys):
+                    x,hw=transform(self,*xs,**ys)
+                    # Keep references only until the wall time stamps are complete.
+                    tensors.append(x.detach())
+                    return x,hw
+                def capture(m,x):
+                    images.append(x.detach())
+                    return predict(m,x)
+                with patch.object(mod,'fit_depth_to_point_cloud',observed),patch.object(mod.DepthAnythingV2,'image2tensor',tensor_call),patch.object(mod,'apply_depthanything',capture):
                     return original(path,*args,**kw)
             with patch.object(runpy,'run_path',script):align0(a,v,m,d,start,events)
-            assert len(depth)==len(anchors)==3
+            assert len(depth)==len(anchors)==len(images)==len(tensors)==3
             logs['align_end']=check(plan['align'])
         def mark(start,events,d,stage,**extra):
             if stage in ('depth_weights','priors','charts'):
@@ -101,9 +111,11 @@ def controlled(a):
         arrays={k:torch.stack([r[i] for r in depth]).cpu().numpy() for i,k in enumerate(('disp','z'))}
         points=[digest(x.cpu().numpy()) for x in anchors]
         frozen=dict(phase=plan,state=logs,variant=a.variant,base=io.sha(ORIGINAL),
+            image=[digest(x.cpu().numpy()) for x in images],
+            tensor=[digest(x.cpu().numpy()) for x in tensors],
             anchor=points,inputs={k:digest(x) for k,x in arrays.items()},
             sfm=io.sha(d/'sfm-artifacts.json'),charts=io.sha(d/'chart-artifacts.json'))
-        if a.front:
+        if a.front or a.arm=='M1':
             io.npz_atomic(d/'diagnostic.npz',**arrays)
             frozen['diagnostic']=io.sha(d/'diagnostic.npz')
         result['phase_audit']=frozen

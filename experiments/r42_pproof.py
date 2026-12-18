@@ -37,13 +37,16 @@ def audit(n,arm,d,front):
     old=io.verified(src/arm/'initial.npz',r['files']['initial.npz'])
     with np.load(old,allow_pickle=False) as h:
         truth={k:h[k] for k in ('z','disp')}
+    assert [item['image_hash'] for item in r['prior']]==a['image']
+    assert [item['tensor'] for item in r['prior']]==a['tensor']
+    assert not diff and points,(diff,points)
     match={k:pc.digest(x)==a['inputs'][k] for k,x in truth.items()}
     result=dict(scan=n,arm=arm,rep=q['repeat'],front=front,receipt=io.sha(d/'verified.json'),
         variant=a['variant'],sfm=policy['sfm'],align=policy['align'],anchor=points,
-        sfm_changed=diff,initial=match,cloud=f['points.ply'],charts=c,
+        image=True,tensor=True,sfm_changed=diff,initial=match,cloud=f['points.ply'],charts=c,
         duration=ev['charts']['elapsed']-ev['priors']['elapsed'],sources=io.sha(src/arm/'alignment.json'),
         exact=not diff and points and all(match.values()))
-    if front:
+    if front or arm=='M1':
         arrays={}
         with np.load(io.verified(d/'diagnostic.npz',a['diagnostic']),allow_pickle=False) as g:
             for k,z in truth.items():
@@ -55,7 +58,7 @@ def audit(n,arm,d,front):
         result['delta']=arrays
     print('PROOF42',n,arm,d.name,a['variant'],len(diff),points,match['disp'],match['z'],
         round(result['duration'],5),f['points.ply'][:12],flush=True)
-    if front:print('NUM42',n,*[round(arrays[k][w],10) for k in ('disp','z') for w in ('mean','max')],flush=True)
+    if front or arm=='M1':print('NUM42',n,*[round(arrays[k][w],10) for k in ('disp','z') for w in ('mean','max')],flush=True)
     return result
 def check(n,arm,tag,front):
     assert tag.isalnum()
@@ -74,7 +77,26 @@ def check(n,arm,tag,front):
     if out.exists():assert io.read(out)==meta
     else:io.put(out,meta)
     print('MATH42',n,arm,len(data),meta['exact'],io.sha(out),flush=True)
-    if data[0]['variant']=='quality':assert meta['exact']
+    if arm=='M0' and data[0]['variant']=='quality':assert meta['exact']
+    if arm=='M1':
+        # The frozen default attention backend is not bitwise repeatable even
+        # with the same tensor. Report ALL changes, including maxima. Do not
+        # filter timing samples by output agreement with the frozen model.
+        assert all(x['image'] and x['tensor'] and x['anchor'] and not x['sfm_changed'] for x in data)
+        print('REPLAY_AUDIT42',n,len(data),sum(x['exact'] for x in data),
+              *[max(x['delta']['z'][f]*1000 for x in data) for f in ['mean','max']],flush=True)
+def partial(n,arm,tag,i):
+    assert n in DEV and arm in ('M0','M1') and tag.isalnum() and i in (1,2,3)
+    d=T/f'{tag}-{n}-{arm}-c{i}'
+    v=io.read(d/'monitor.json')
+    assert v['exclusive'] and not v['errors']
+    for name,h in v['receipts'].items():io.verified(d/name,h)
+    data=[audit(n,arm,d/x['part'],False) for x in v['records']]
+    assert len(data)==(4 if i==3 else 1)
+    assert all(x['image'] and x['tensor'] and x['anchor'] and not x['sfm_changed'] for x in data)
+    if arm=='M0':assert all(x['exact'] for x in data)
+    print('SLOT42',n,arm,i,len(data),sum(x['exact'] for x in data),io.sha(d/'monitor.json'),flush=True)
+
 def dry():
     import torch
     from . import r42_clock
@@ -101,8 +123,11 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('tag');p.add_argument('--scan',type=int,choices=DEV)
     p.add_argument('--arms',nargs='+',choices=['M0','M1']);p.add_argument('--front',action='store_true')
+    p.add_argument("--slot",type=int,choices=(1,2,3))
     a=p.parse_args()
     if a.tag=='dry':dry()
     else:
         assert a.scan and a.arms
-        for arm in a.arms:check(a.scan,arm,a.tag,a.front)
+        for arm in a.arms:
+            if a.slot:partial(a.scan,arm,a.tag,a.slot)
+            else:check(a.scan,arm,a.tag,a.front)
