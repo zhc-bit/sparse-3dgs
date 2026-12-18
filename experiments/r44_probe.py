@@ -29,7 +29,7 @@ def check_cam(k,e):
 def center(e):return -e[:3,3].astype(float)@e[:3,:3].astype(float)
 def unit(v):return v/np.linalg.norm(v)
 def resize(k,s):
-    assert 0.<s<=2.
+    assert np.isfinite(s) and s>0.
     return np.array([[s,0,(s-1)*.5],[0,s,(s-1)*.5],[0,0,1.]])@k
 def actual(work,matched,sensor,extrinsics):
     for group in (work,matched,sensor):assert group.shape==(3,3,3)
