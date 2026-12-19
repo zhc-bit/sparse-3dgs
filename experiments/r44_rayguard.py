@@ -36,7 +36,10 @@ def build(raw,c,rgb,k,e,arm):
     order=ids[np.lexsort((ids,src['err'][ids],src['cycle'][ids]))]
     _,ix=np.unique(np.floor(x[order]*1000.).astype('i8'),axis=0,return_index=True)
     take=order[np.sort(ix)]
-    assert len(take)>0
+    if not len(take):
+        return dict(centres=c,task=src['task'][take],x=x[take].astype('f4'),id=take.astype('i8'),
+            quat=np.empty((0,4),'f4'),scale=np.empty((0,2),'f4'),color=np.empty((0,3),'f4'),
+            kind=np.empty(0,'i1'),alpha=np.empty((0,1),'f4'))
     tree=cKDTree(x);rots=[]
     for i in take:
         p=(x[tree.query_ball_point(x[i],.003)]-x[i])*1000.
@@ -87,7 +90,9 @@ def guard(n,tag):
     runs={};tasks=[];summary=[]
     for arm in ARMS:
         a=build(raw,c,sh.numpy(y),raw['K'],raw['E'],arm);z=D.layer(a)
-        a.update(task.evidence(X,z,part));task.footprint(dev,X,z,part['stable2'],a);task.glimpses(X,z,a)
+        if len(a['x']):
+            a.update(task.evidence(X,z,part));task.footprint(dev,X,z,part['stable2'],a);task.glimpses(X,z,a)
+        else:a.update(strict=np.zeros(0,bool),legal=np.zeros(0,bool),visible=np.zeros((72,0),bool))
         a['chosen']=D.pick(a);runs[arm]=a
         r,u=count(n,arm,a['task'],dict(offered=a['task']>=0,blocked=a['strict'],legal=a['legal'],chosen=a['chosen']))
         tasks+=r;summary.append(u)
@@ -103,7 +108,7 @@ def check(n,tag,prior):
     rec.put(d/'request.json',req);runs={};tasks=[];summary=[]
     for arm in ARMS:
         x=recount(g,arm);z=D.layer(x)
-        raw=S.inspect(n,z,np.arange(len(x['x']),dtype='i8'),torch.cat([a,c]),torch.cat([b,e]),torch.cat([i,j]))
+        raw=S.inspect(n,z,np.arange(len(x['x']),dtype='i8'),torch.cat([a,c]),torch.cat([b,e]),torch.cat([i,j])) if len(x['x']) else {k+'_yes':np.zeros(0,bool) for k in S.CONFIG}
         one=raw['left_yes']|raw['right_yes'];two=raw['left_yes']&raw['right_yes']
         ok=one&x['chosen'];raw.update(keep=ok,dual=two&x['chosen']);runs[arm]=raw
         rows,u=count(n,arm,x['task'],dict(checked=one,wide=raw['wideV_yes'],selected=x['chosen'],kept=ok,dual=raw['dual']))
