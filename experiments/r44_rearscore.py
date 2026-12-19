@@ -54,6 +54,10 @@ def score(n,book,keys):
         name=info['name']
         if name not in cache:cache[name]=reg.load(book,n,key)
         z=cache[name]
+        if z.get('law')=='CapLive':
+            _,state,part=R.load_saved(R.location(n,'run1'))
+            assert state.fingerprint==base.fingerprint
+            B.aperture.attach(z,obj,part['stable2'],B.aperture.engine(n,tag+'Read'))
         grid=link(n,book,key,z,obj,a,info)
         ids[key]=B.table(len(base.ids['uid']),sh.numpy(z['row'])).ids
         images[key]=(obj,z,name,info['release'])

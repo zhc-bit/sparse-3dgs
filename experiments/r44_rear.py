@@ -7,7 +7,7 @@ from .r44_backlayer import ind,R,O,L,P,cap,rec,sh,rk
 def one(dev,X,stable,w,Z,diag,order,request,n,key,tag,budget):
     t=R.now();torch.cuda.reset_peak_memory_stats()
     mode=B.modes(key)
-    k='Pivot' if key in ('Matched','Plane') else key
+    k='Pivot' if key in ('Matched','Plane')+B.aperture.LAWS else key
     idx=order[k][:budget]
     d=B.outdir(n,tag,budget,key)
     req=dict(**request,name=key,release=list(mode),order=k,selection=R.digest(idx))
@@ -15,6 +15,8 @@ def one(dev,X,stable,w,Z,diag,order,request,n,key,tag,budget):
         rec.verify(d,req);print('REUSE_REAR44',n,key,flush=True);return
     rec.put(d/'request.json',req)
     a,indices,denied,foot,cost=B.prep(dev,X,stable,w,Z,diag,key,idx)
+    if key in B.aperture.LAWS:
+        B.aperture.solve(dev,X,stable,a,key)
     fixed=B.payload(a)
     assert len(a['row'])==len(idx)-int(denied.sum())
     t1=R.now()
@@ -47,6 +49,10 @@ def one(dev,X,stable,w,Z,diag,order,request,n,key,tag,budget):
         source=Z['T' if key=='Plane' else 'N']
         assert all(torch.equal(x,y) for x,y in zip(B.pick(source,fresh['ix']),fresh['layer']))
         assert all(torch.equal(fresh[k],a[k]) for k in ['proxy','row','base','ix'])
+        if key in B.aperture.LAWS:
+            assert fresh['law']==key
+            assert all(torch.equal(fresh[k],a[k]) for k in ('centres','caps'))
+            B.aperture.attach(fresh,X.obj,stable,dev)
         return fresh,L.digest(r)
     test,hash0=reload('before_check.npz',a)
     results=B.replay(X,stable,test,mode)
@@ -94,7 +100,8 @@ def run(n,args):
     assert np.array_equal(w['z'],pool['chart'])
     Z,diag=ind.expand(pool);del pool
     assert len(diag['id'])==g['rows']['picked'] and set(order)==set(ind.NAMES)
-    dev=O.Device(R.location(n,args.tag,'44A-reardriver'),cap.PROGRAM35,('collect','budgets','levy35'))
+    dev=B.aperture.engine(n,args.tag)
+    B.aperture.selftest(dev)
     req=dict(scan=n,parent=pin,source=X.req,tag=args.tag,pool=args.pool,pool_sha=rec.sha(d/'verified.json'),
              budget=args.budget,seed=360400+n,limit=8,clearance_mm=5,**B.meta(__file__))
     for key in args.arms:

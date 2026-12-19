@@ -22,6 +22,9 @@ def inspect(X,stable,src,tag,pool,budget,name,close,req):
     raw=rk.arr(d/'layer.npz');proof=rk.arr(d/'proposal.npz');c=rk.arr(d/'contribution.npz')
     assert L.digest(raw)==q['identity']
     state=B.restore(raw,'cpu');i=raw['ix'];row=raw['row']
+    if name in B.aperture.LAWS:
+        assert state['law']==name and a['order']=='Pivot'
+        assert raw['centres'].shape==(24,3) and raw['caps'].shape==(24,len(row))
     assert np.array_equal(c['row'],row) and len(np.unique(row))==len(row)
     assert len(i)<=len(proof['selection'])<=budget
     assert np.isin(i,proof['selection'][~proof['denied']]).all()

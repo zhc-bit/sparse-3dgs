@@ -6,10 +6,11 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 from . import r44_independent as ind, r44_mask as masks, r44_rollback as rollback
+from . import r44_aperture as aperture
 from . import r44_guard as guard, r37_commit as old, r36_parallax as par
 from .r44_independent import P,R,O,L,rec,sh,cap,surf,rk,query
 CONTROLS=('Static','Local','Mean','Shuffle')
-MODES=tuple(ind.NAMES)+('Plane','Matched')
+MODES=tuple(ind.NAMES)+('Plane','Matched')+aperture.LAWS
 def modes(name):
     assert name in MODES
     return CONTROLS if name=='Matched' else ('Local',)
@@ -17,7 +18,7 @@ def outdir(n,tag,budget,name):
     assert name in MODES and budget in ind.SIZES
     return R.location(n,tag,'44A-rear')/str(budget)/name
 def meta(*files):
-    return ind.meta(__file__,old.__file__,rollback.__file__,guard.__file__,masks.__file__,*files)
+    return ind.meta(__file__,aperture.__file__,old.__file__,rollback.__file__,guard.__file__,masks.__file__,*files)
 def move(a,device='cuda'):
     return torch.as_tensor(a,device=device).contiguous()
 def table(n,row):
@@ -30,11 +31,11 @@ def pick(z,ix):
     return tuple(x.index_select(0,ix).contiguous() for x in z)
 def reduced(a,ix):
     return dict(layer=pick(a['layer'],ix),base=a['base'][ix],proxy=a['proxy'][:,ix],
-               row=a['row'][ix],ix=a['ix'][ix],f=a['f'],scan=a['scan'])
+               row=a['row'][ix],ix=a['ix'][ix],f=a['f'],scan=a['scan'],**aperture.shrink(a,ix))
 def payload(a):
     return dict(**{'q'+str(j):sh.numpy(v) for j,v in enumerate(a['layer'])},
         **{key:sh.numpy(a[key]) for key in ('proxy','row','base','ix')},
-        focus=np.array([a['f']],dtype='f8'),scan=np.array([a['scan']],dtype='i8'))
+        focus=np.array([a['f']],dtype='f8'),scan=np.array([a['scan']],dtype='i8'),**aperture.pack(a))
 def restore(raw,dev='cuda'):
     a={key:move(raw[key],dev) for key in ('proxy','row','base','ix')}
     a.update(layer=tuple(move(raw['q'+str(j)],dev) for j in range(5)),
@@ -47,6 +48,7 @@ def restore(raw,dev='cuda'):
     assert a['proxy'].dtype==torch.float64 and torch.isfinite(a['proxy']).all()
     assert ((a['base']>=0)&(a['base']<=1)).all()
     assert a['scan'] in rec.DEV and np.isfinite(a['f']) and a['f']>0
+    a.update(aperture.unpack(raw,dev,m))
     return a
 def chord(a,c):
     """Same ray separation as 36. A source centre gives zero even at another resolution."""
@@ -82,6 +84,9 @@ def weights(a,v,mode):
     if v.role=='source':assert not torch.count_nonzero(q)
     out=controls(a['base'],q,a['scan'],mode)
     if v.role=='source':assert all(torch.equal(y,a['base']) for y in out.values())
+    if 'law' in a:
+        assert mode==('Local',)
+        out['Local']=aperture.limit(a,v,out['Local'])
     return out
 def combine(G,a,u):
     assert len(u)==len(a['row'])
