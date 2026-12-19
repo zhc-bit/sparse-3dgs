@@ -47,7 +47,7 @@ def estimates(n,a,d,method):
     local=mean(z[idx])
     A=np.concatenate([np.ones((len(uv),32,1)),(pt[idx]-uv[:,None])/10.],2)
     H=A.transpose(0,2,1)*w[:,None]
-    plane=np.linalg.solve(H@A+np.diag([0.,.0001,.0001]),(H@z[idx,:,None]))[:,0,0]
+    plane=np.linalg.solve(H@A+np.diag([0.,.0001,.0001]),(H@z[idx][...,None]))[:,0,0]
     out=dict(K=a['z'],Local=local,Plane=plane);log=[]
     for sign in (0,1):
         stack=[]
