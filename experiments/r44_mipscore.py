@@ -11,6 +11,7 @@ from . import r43_record as rec,r43_points as sh,r44_mipfront as Q,r44_mipmatch 
 from .r4_c6_gaussian_readout import calibrated_camera,model_config,projection
 from .r22_surfel import calibration
 from .r32_motion import precise,arr
+N=data.N
 ARM=('M0','SH1','SH3','SH1world','SH3world')
 def folder(n,t):
     assert n in data.SCENES and t.isalnum()
@@ -27,7 +28,9 @@ def proof(a):
     h=kv['request']['geometry']
     for f in kv['fits']:
         assert f['degree'] in [1,3] and f['step']==24 and f['geometry']==h
-        assert f['selected']==24 and f['bestfile']==f['file']
+        assert f['selected'] in kv['request']['probes']
+        assert (f['selected']==24)==(f['bestfile']==f['file'])
+        if N==5:assert f['selected']==24
         cv=rec.verify(k/('L'+str(f['degree'])))
         assert cv['fit']==f
     return m,mv,k,kv
@@ -45,7 +48,7 @@ def models(a):
     bank=dict(M0=pc)
     for L in (1,3):
         s='SH'+str(L);b=sh.read(k/f'L{L}'/(s+'.npz'))
-        assert sh.geo_digest(b)==geo and sh.inspect(b)==(5*448*672,L)
+        assert sh.geo_digest(b)==geo and sh.inspect(b)==(N*448*672,L)
         bank[s]=sh.tensors(b)
         scale=unit['scale'];u=bank[s]
         bank[s+'world']=dict(u,xyz=(u['xyz'].double()*scale+u['xyz'].new_tensor(unit['origin'],dtype=torch.float64)).float(),
@@ -58,8 +61,8 @@ def testviews(a):
     d=data.dest(a.scene)/'test'
     q=rec.verify(d)['request'];p=data.posed(a.scene,a.pin)
     assert q['lock']==a.pin and q['scene']==a.scene and q['part']=='test'
-    assert q['views']==p['views'][5:] and len(q['views'])==10
-    assert len(set(v['name'] for v in p['views']))==15
+    assert q['views']==p['views'][N:] and len(q['views'])==10
+    assert len(set(v['name'] for v in p['views']))==N+10
     return d,q
 def camera(v,w,h):
     k0=Q.convert(v['K']);E=np.array(v['E'],dtype='f8')

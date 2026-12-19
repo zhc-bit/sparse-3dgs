@@ -40,7 +40,7 @@ def seal(scene,pin):
                 assert '--use_all_images' in argv and '--use_calibrated_poses' in argv
                 assert argv[argv.index('--scene_path')+1]==str(src)
     pos=rec.read(sfm/'cameras.json')
-    assert [Path(x).name for x in pos['filepaths']]==[f'{j:06d}.png' for j in range(5)]
+    assert [Path(x).name for x in pos['filepaths']]==[f'{j:06d}.png' for j in range(data.N)]
     err=float(np.abs(np.linalg.inv(np.array([q['E'] for q in v]))-np.array(pos['cams2world'])).max())
     assert err<1.e-3
     with (model/M.PLY).open('rb') as f:
@@ -49,7 +49,7 @@ def seal(scene,pin):
     assert num>0
     rec.seal(root,req,files,pose_max_abs_error=err,vertices=num,verifier=rec.sha(Path(__file__).resolve()))
     rec.verify(root,req)
-    print('MODEL5',scene,'M0',num,err,rec.sha(root/'verified.json'),flush=True)
+    print('MODEL'+str(data.N),scene,'M0',num,err,rec.sha(root/'verified.json'),flush=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--scene',required=True,choices=data.SCENES);p.add_argument('--pin',required=True)

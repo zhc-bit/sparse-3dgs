@@ -1,4 +1,4 @@
-"""K, five source charts. Fit depth and opacity once, freeze for both color arms.
+"""K, three or five source charts. Fit depth and opacity once, freeze for both color arms.
 The coarse -3 lattice enumerates complete stride-three centres, no crop in RGB.
 All distances used by K are in the training-only reference frame.
 """
@@ -22,12 +22,13 @@ from . import r33_field as graph, r33_order as rays, r33_adapt as mix
 from .r34_risk import Device,PROGRAM_W,verify34,fit_w,quality_w
 from .r33_model import cameras
 from .r33_order import lattice
+N=data.N
 class Model:
     def __init__(self,n,w,A,start="base"):
         self.w=w;self.n=n;self.size=tuple(A.shape[-2:])
         self.z=T(w['Z'][start]);self.rgb=T(w['rgb'])/255.;self.ids=w['ids']
         self.modes=(1000*(T(A)-self.z[None])).clamp(-24,24).permute(1,0,2,3).contiguous()
-        assert self.modes.shape[:2]==(5,5) and self.z.min()>.01
+        assert self.modes.shape[:2]==(N,N) and self.z.min()>.01
         self.master=[];self.camera=[];self.dx=[]
         for j,(K,E,z,C0) in enumerate(zip(w['K'],w['E'],self.z,self.rgb)):
             g,ok=form(z,K,E,C0);assert bool(ok.all())
@@ -39,8 +40,8 @@ class Model:
         self.visible={};self.reference={}
         with torch.no_grad():
             for cross in (False,True):
-                for j in range(5):
-                    g=self.p0 if not cross else fuse([self.master[i] for i in range(5) if i!=j])
+                for j in range(N):
+                    g=self.p0 if not cross else fuse([self.master[i] for i in range(N) if i!=j])
                     o=render(self.camera[j],*g)
                     self.visible[cross,j]=o['alpha']>=.90 if cross else torch.ones_like(o['alpha'],dtype=torch.bool)
                     assert self.visible[cross,j].float().mean()>.02
@@ -52,11 +53,11 @@ class Model:
             if mode=='free':M=torch.ones_like(M)*12
             if mode=='fake':M=M.roll((self.size[0]//2,self.size[1]//2),dims=(2,3))
             if mode=='span':M=M.abs()
-            shape=(1,5,1,1) if mode=='scene' else (5,5,14,21)
+            shape=(1,N,1,1) if mode=='scene' else (N,N,14,21)
             geo=torch.zeros(shape,device='cuda',requires_grad=True)
             params.append(dict(params=[geo],lr=.045))
         if colour:
-            paint=torch.zeros((5,3,112,168),device='cuda',requires_grad=True)
+            paint=torch.zeros((N,3,112,168),device='cuda',requires_grad=True)
             params.append(dict(params=[paint],lr=.045))
         def state():
             expand=lambda p:F.interpolate(p,size=self.size,mode='bilinear',align_corners=False)
@@ -73,13 +74,13 @@ class Model:
         result=X,Q,S,col.reshape(-1,3),A
         if not cross:return result
         def omit(u):
-            parts=u.chunk(5,dim=0)
-            return torch.cat([parts[i] for i in range(5) if i!=j])
+            parts=u.chunk(N,dim=0)
+            return torch.cat([parts[i] for i in range(N) if i!=j])
         return tuple(omit(u) for u in result)
     def test(self,step,arm,delta,col):
         rec=[]
         for cross in (False,True):
-            for j in range(5):
+            for j in range(N):
                 g=self.bundle(delta,col,j,cross)
                 o=render(self.camera[j],*g);z=o['depth'];alpha=o['alpha'];mask=self.visible[cross,j]
                 gt=self.rgb[j]
@@ -131,8 +132,8 @@ def train(m,d,k,steps,prior):
     with torch.no_grad():
         if start==0:rows=m.test(0,k,*state()[:2])
     for i in range(start,steps):
-        cross=observe=='cross' or (observe=='mix' and (i//5)%2==0)
-        j=i%5;opt.zero_grad(set_to_none=True)
+        cross=observe=='cross' or (observe=='mix' and (i//N)%2==0)
+        j=i%N;opt.zero_grad(set_to_none=True)
         rate=.045*(.1+.9*(1+math.cos(math.pi*i/steps))*.5)
         for p in opt.param_groups:p['lr']=rate
         delta,col,pen=state()
@@ -147,7 +148,7 @@ def train(m,d,k,steps,prior):
         grad=torch.nn.utils.clip_grad_norm_([p['params'][0] for p in pars],.05,error_if_nonfinite=True)
         if i==0:assert float(grad)>0
         opt.step()
-        if i<5 or (i+1)%15==0:
+        if i<N or (i+1)%15==0:
             trace.append(dict(step=i+1,view=int(m.ids[j]),lr=rate,loss=float(loss),penalty=float(pen),
                        alpha_loss=float(lost),cycle=float(cyc),lock=float(lock),cross=int(cross),grad=float(grad),move=float(delta.abs().mean())))
         if (i+1)%45==0 or i+1==steps:
@@ -155,7 +156,7 @@ def train(m,d,k,steps,prior):
             io.put(a/'progress.json',dict(step=i+1,rows=rows,trace=trace))
             save_ckpt(cp,pars,opt,i+1,ident)
             table(a/'replay.csv',rows);table(a/'trace.csv',trace)
-            print('STEP',m.n,k,i+1,round(np.mean([r['psnr'] for r in rows[-10:-5]]),4),round(rows[-1]['move'],5),
+            print('STEP',m.n,k,i+1,round(np.mean([r['psnr'] for r in rows[-2*N:-N]]),4),round(rows[-1]['move'],5),
                 round(time.monotonic()-t,1),flush=True)
     with torch.no_grad():
         delta,col,pen=state()
@@ -187,12 +188,12 @@ def movement(w,mode,d,identity):
 def measure(w,trip,a):
     K=T(trip[0]);im=T(np.stack(trip[2]))/255.;z=T(a['z'])
     bank={}
-    for i,j in permutations(range(5),2):
+    for i,j in permutations(range(N),2):
         bank[i,j]=sweep(0,w,K,im,z,i,j,49,7)
     for i,j in bank:cycle(z,bank,i,j)
     ds=[];masks=[];witness=[]
-    for i in range(5):
-        bank_i=[bank[i,j] for j in range(5) if i!=j]
+    for i in range(N):
+        bank_i=[bank[i,j] for j in range(N) if i!=j]
         valid=torch.stack([b['cycle'] for b in bank_i]);dz=torch.stack([b['d'] for b in bank_i])
         cnt=valid.sum(0);mx=dz.masked_fill(~valid,-torch.inf).amax(0);mn=dz.masked_fill(~valid,torch.inf).amin(0)
         use=(cnt>0)&(mx-mn<=1.75)
@@ -216,14 +217,14 @@ def collect(e,w,G,goal,on):
         return x,info
     with patch.object(graph,'incidence',incidence):
         bank=assemble(e,0,w,G,goal,on,(1,-3,3))
-    assert len(bank)==len(saved)==15
+    assert len(bank)==len(saved)==3*N
     for q,(g,z,info) in zip(bank,saved):
         q.update(factor=g,depth=z)
         assert g.numel()==z.numel()==q['ids'].numel()
     return bank,[dict(source=j//3,**v[2]) for j,v in enumerate(saved)]
 def assemble(e,n,w,G,goal,on,scales,margin=2.5):
     bank=[];h,b=goal.shape[-2:]
-    for i in range(5):
+    for i in range(N):
         for s in scales:
             x,info=graph.incidence(e,w['K'][i],w['E'][i],h,b,G,s)
             assert info['changed']<.001*info['n'] and info['mean_c']<.0001
@@ -250,24 +251,24 @@ def opacity(w,a,d):
     z=T(a['z']);Y=T(a['target']);mask=T(a['mask'],torch.bool)
     engine=Device(d,PROGRAM_W,('collect','pick','lines','solve','direct34'))
     sanity=verify34(engine)
-    H=fuse([form(z[i],w['K'][i],w['E'][i],T(w['rgb'][i])/255.)[0] for i in range(5)])
-    assert len(H[0])==z.numel()==5*448*672
+    H=fuse([form(z[i],w['K'][i],w['E'][i],T(w['rgb'][i])/255.)[0] for i in range(N)])
+    assert len(H[0])==z.numel()==N*448*672
     c0=T(w['rgb']).reshape(-1,3)/255.;assert torch.equal(c0,H[3])
-    F0=torch.cat([mix.freq(c[0],v) for c,v in zip(cameras(w),H[0].chunk(5))])
+    F0=torch.cat([mix.freq(c[0],v) for c,v in zip(cameras(w),H[0].chunk(N))])
     assert F0.min()>0 and torch.isfinite(F0).all()
     tr=[];ch=[]
-    with patch.object(rays,'coords',coords),patch.object(graph,'coords',coords),patch.object(graph,'SOURCES',tuple(range(5))):
+    with patch.object(rays,'coords',coords),patch.object(graph,'coords',coords),patch.object(graph,'SOURCES',tuple(range(N))):
         bank,mat=collect(engine,w,H,Y,mask)
         for q in bank:
             i,s=q['view'],q['s'];h,b,sub,ds=coords(*w['z'].shape[-2:],s)
             cam=calibration(lattice(w['K'][i],ds),w['E'][i],h,b)
             q['mix']=mix.blend(cam,H[0],F0);q['cam']=cam
             expected=1. if s>0 else 0.
-            assert abs(q['mix'].chunk(5)[i]-expected).max()<.0001
+            assert abs(q['mix'].chunk(N)[i]-expected).max()<.0001
         x0=torch.stack([H[0].new_full((len(H[0]),),p) for p in (.24,.86)])
         coef,rate=fit_w(0,engine,bank,x0,'Risk4',tr)
         field=mix.make(H,F0,coef,c0);scores=quality_w(engine,bank,coef)
-        for q in bank:ch.append(graph.check_predictions(engine,q,w,mix.query(q['cam'],field),'K5',0))
+        for q in bank:ch.append(graph.check_predictions(engine,q,w,mix.query(q['cam'],field),'K'+str(N),0))
         assert sum(c['invalid']+c['error'] for c in ch)==0,ch
     details=dict(xyz=arr(H[0]),quat=arr(H[1]),scale=arr(H[2]),reference=arr(F0),
                  axis=arr(coef.T.contiguous()),color0=arr(c0))

@@ -1,4 +1,4 @@
-"""Five-view Mip-NeRF 360 demonstration. Download only signed-range members from
+"""Paired Mip-NeRF 360 demonstration. Download only signed-range members from
 the official dataset. Make the pose-only split before fetching any image. No
 sparse observations, feature tracks or SfM point cloud enter either estimator.
 """
@@ -11,6 +11,8 @@ slot=threading.BoundedSemaphore(10)
 blocks=ThreadPoolExecutor(max_workers=10)
 from scipy.spatial.transform import Rotation
 from . import r43_record as rec
+N=int(os.environ.get("R44_MIP_INPUTS","5"))
+assert N in (3,5)
 EXTRA=('flowers','treehill')
 INDOOR=('bonsai','counter','kitchen','room')
 SCENES=('bicycle','bonsai','counter','flowers','garden','kitchen','room','stump','treehill')
@@ -18,7 +20,7 @@ FILES=(('360_v2.zip',12535427936,'cef2ef3aeaf0c062dbe65130bc249870'),
        ('360_extra_scenes.zip',4488140217,'44f434fc32391c2d0be9bcd15f22bd6a'))
 URL='https://storage.googleapis.com/gresearch/refraw360/'
 def base():
-    return rec.checked(rec.base(44)/'mip5')
+    return rec.checked(rec.base(44)/('mip'+str(N)))
 def dest(n):
     assert n in SCENES
     return rec.checked(base()/'data'/n)
@@ -99,7 +101,7 @@ def colmap(d,*,training_only=False):
         else:fx,x,y=read(a,'3d');fy=fx
         bank[cid]=(model,int(w),int(h),[[fx,0.,x],[0.,fy,y],[0.,0.,1.]])
     assert a.read()==b''
-    num=read(b,'Q')[0];assert (num==5 if training_only else 15<=num<=2000)
+    num=read(b,'Q')[0];assert (num==N if training_only else 15<=num<=2000)
     for _ in range(num):
         rid,*pose,cid=read(b,'i7di');name=b''
         for k in range(384):
@@ -180,7 +182,8 @@ def poses():
     print('SPLIT5',rec.sha(p),flush=True)
 def posed(scene,pin):
     d=dest(scene)/'calib';registry=rec.read(base()/'splits-v1.json',pin)
-    assert sorted(registry)==list(SCENES)
+    if N==5:assert sorted(registry)==list(SCENES)
+    else:assert scene=='bonsai' and sorted(registry)==['bonsai']
     conf=registry[scene]
     rec.match(d/'verified.json',conf['seal']);rec.match(d/'split.json',conf['calibration'])
     return rec.verify(d)['request']
@@ -212,7 +215,7 @@ if __name__=='__main__':
     p.add_argument('action',choices=['poses','train','test'])
     p.add_argument('--pin');p.add_argument('--scenes',choices=SCENES,nargs='+',default=SCENES)
     a=p.parse_args()
-    assert base().is_dir()
+    assert N==5 and base().is_dir()
     if a.action=='poses':poses()
     else:
         assert a.pin and len(set(a.scenes))==len(a.scenes)

@@ -1,7 +1,7 @@
 """Five posed photographs, calibrated full-aperture K front end.
 Same strict DA3 calls, leave-one-out order probes, RAFT test, admissible
-depth motion and evidence diffusion as R41/R42 generalized to N=5.
-Only source images and their five extrinsics are available here.
+depth motion and evidence diffusion as R41/R42 generalized to three or five inputs.
+Only source images and their matching extrinsics are available here.
 """
 import gc,time,contextlib,sys,argparse,os
 from pathlib import Path
@@ -15,7 +15,7 @@ from .r32_probe import geometry32,uvgrid,coords,readwarp,axis,recover,solve,insi
 from .r32_transport import coeff32,resize32,tie32
 from .r32_motion import T,arr,STEPS32,precise
 
-VIEWS=5
+N=data.N
 def folder(scene,stage):
     assert scene in data.SCENES and stage.isalnum()
     return rec.checked(data.base()/'K'/scene/stage)
@@ -44,7 +44,7 @@ def read(scene,pin,images=True):
             assert x.shape==(q['height'],q['width'],3)
             ims.append(cv2.cvtColor(x,cv2.COLOR_BGR2RGB))
         assert len({x.shape for x in ims})==1
-    assert a.shape==(5,4,4) and K.shape==(5,3,3)
+    assert a.shape==(N,4,4) and K.shape==(N,3,3)
     return (K,a,ims,h),dict(train=h,scene=scene,lock=pin,unit=u,K=K.tolist(),E=a.tolist(),names=[t['name'] for t in v])
 def population(pin,scene,stage,code,**kwargs):
     return dict(pin=pin,scene=scene,stage=stage,code=rec.sha(Path(code).resolve()),**kwargs)
@@ -57,7 +57,7 @@ def apply(model,api,trip,side,box=False,query=None,native=False,anchor=None,sour
     K,E,photos,hashes=trip
     assert not box and query is None and not native
     h=side*2//3
-    b=len(E);assert b in (4,5) and len(photos)==b
+    b=len(E);assert b in (N-1,N) and len(photos)==b
     assert (not native) or (b==3 and query is None)
     sh,sw=(1200,1200 if box else 1600) if source_hw is None else source_hw
     orig=np.diag([side/sw,h/sh,1.])@K
@@ -130,27 +130,27 @@ def net_once(model,api,trip,trace):
         trace.append(dict(order='-'.join(str(i) for i in ii),maxK=error,maxRGB=err,**t))
         print('DA5',ii,res,t['median_z'],err,error,t['seconds'],flush=True)
         return r
-    w=run(list(range(5)),672);hi=run(list(range(5)),1008)
+    w=run(list(range(N)),672);hi=run(list(range(N)),1008)
     h,b=w['z'].shape[1:];grid=uvgrid(h,b)
     fine=torch.stack([sample(T(d),((grid@torch.linalg.inv(T(k0)).T)@T(g).T)[...,:2])
         for d,k0,g in zip(hi['z'],w['K'],hi['K'])])
     pairs={}
-    for omit in range(5):
-        idx=[i for i in range(5) if i!=omit]
+    for omit in range(N):
+        idx=[i for i in range(N) if i!=omit]
         x=run(idx,672);y=run(idx[::-1],672)
         for loc,i in enumerate(idx):
             for cur in (x,y):assert np.array_equal(cur['rgb'][loc],w['rgb'][i])
             pairs[omit,i]=(T(x['z'][loc])+T(y['z'][loc]))*.5
-    mids=torch.stack([torch.stack([pairs[j,i] for j in range(5) if j!=i]) for i in range(5)])
+    mids=torch.stack([torch.stack([pairs[j,i] for j in range(N) if j!=i]) for i in range(N)])
     z=T(w['z'])
     basis=(torch.cat([mids-z[:,None],(fine-z)[:,None]],1)*1000.).clamp(-15.9,15.9).contiguous()
-    assert torch.isfinite(basis).all() and basis.shape==(5,5,448,672)
+    assert torch.isfinite(basis).all() and basis.shape==(N,N,448,672)
     return w,arr(basis)
 @torch.no_grad()
 def neutral39(w,net):
     k,e,z,X=T(w['K']),T(w['E']),T(w['z']),T(w['rgb'])/255.
     h,b=z.shape[-2:];uv=uvgrid(h,b)[...,:2];bank={};rows=[];pairs={}
-    for i,j in permutations(range(5),2):
+    for i,j in permutations(range(N),2):
         P=geometry32(k,e,i,j,z)
         q,valid=readwarp(net,X[i],X[j],coords(P,z[i],0),uv)
         center,u,v,t0=axis(P,z[i])
@@ -158,7 +158,7 @@ def neutral39(w,net):
         _,err,possible0,possible=solve(P,q)
         aligned=valid&possible&(err<=.75)&ok&(t0>.1)
         bank[i,j]=(q,valid&bool(int(aligned.sum())>100),center,u,v,t0,y,d,ok)
-    for i,j in permutations(range(5),2):
+    for i,j in permutations(range(N),2):
         q,valid,center,u,v,t0,y,d,ok=bank[i,j]
         back,other=bank[j,i][:2]
         fb=(sample(back,q)-uv).norm(dim=-1)
@@ -247,11 +247,11 @@ def diffuse32(w,fields,links,offset,smooth=False,cross=False,swap=False):
 def bounds32(w,measure,f,x):
     # Use the identical accepted pair set as 32C2.
     z=T(w['z']);k=T(w['K']);e=T(w['E']);h,b=z.shape[-2:]
-    N=torch.zeros_like(z);limit=torch.full_like(z,24.)
+    zero_field=torch.zeros_like(z);limit=torch.full_like(z,24.)
     lo,hi=-limit.clone(),limit.clone()
     front,back=-limit.clone(),limit.clone()
     estimate=z*(.001*f['delta']).exp()
-    gates=f['keep'];count=torch.zeros_like(z,dtype=torch.int32);clash=N.clone();invalid=N.clone()
+    gates=f['keep'];count=torch.zeros_like(z,dtype=torch.int32);clash=zero_field.clone();invalid=zero_field.clone()
     for i,j in permutations(range(len(z)),2):
         P=geometry32(k,e,i,j,z);m=measure[i,j];read=m['zero']
         use=gates[i]&m['neutral']&(m['cycle_score']>.03)&(abs(1000.*(read/z[i]).log())<105.)
@@ -305,7 +305,7 @@ def execute(scene,pin,tag):
     k.reset39();precise();t=time.monotonic();trip,meta=read(scene,pin)
     d=folder(scene,tag)
     req=population(pin,scene,tag,__file__,source=meta,da3=k.base.UPSTREAM_SHA,weights=k.base.FILES,raft=k.SHA,
-       grid=[448,672],fine=[672,1008],selection='all5/LOO4',anchors='all20',max_spread=.003)
+       grid=[448,672],fine=[672,1008],selection=f'all{N}/LOO{N-1}',anchors=f'all{N*(N-1)}',max_spread=.003)
     if (d/'verified.json').exists():rec.verify(d,req);print('REUSE5',scene,tag,flush=True);return
     rec.put(d/'request.json',req)
     sub=d/'priors'
@@ -313,20 +313,20 @@ def execute(scene,pin,tag):
         model,api,_=k.setup();rows=[]
         with k.kernel39('strict'):
             w,basis=net_once(model,api,trip,rows)
-        assert len(rows)==12
+        assert len(rows)==2+2*N
         rec.table(sub/'sensors.csv',rows);save(sub/'sensors.npz',**w,basis=basis)
         rec.seal(sub,req,[sub/'sensors.npz',sub/'sensors.csv'])
         del model,basis;gc.collect();torch.cuda.empty_cache()
     rec.verify(sub,req)
     w=load(sub/'sensors.npz');net=k.getnet()
-    pairs,rows=neutral39(w,net);assert len(rows)==20
+    pairs,rows=neutral39(w,net);assert len(rows)==N*(N-1)
     rec.table(d/'matches.csv',rows);del net
     print('RAFT5',scene,sum(r['kept'] for r in rows),flush=True)
     fields,links,base0,offset=reduce32(w,pairs,'zero')
     x=T(w['z'])*torch.exp(.001*diffuse32(w,fields,links,offset,cross=True))
     modes,summary=bounds32(w,pairs,fields,x)
     w.update(center=arr(x),delta=arr(fields['delta']),keep=arr(fields['keep']),low=arr(modes['joint'][0]),
-       high=arr(modes['joint'][1]),ids=np.arange(5,dtype=np.int64))
+       high=arr(modes['joint'][1]),ids=np.arange(N,dtype=np.int64))
     assert all(np.isfinite(a).all() for a in w.values()) and w['center'].min()>.01 and w['keep'].any()
     save(d/'front.npz',**w)
     rec.seal(d,req,[d/k0 for k0 in ('front.npz','matches.csv','request.json','priors/verified.json')],

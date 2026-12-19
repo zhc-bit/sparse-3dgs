@@ -1,4 +1,4 @@
-"""Five-view K color. Primal, preconditioned updates identical across orders.
+"""Three or five inputs, K color. Primal, preconditioned updates identical across orders.
 The geometry, orientation and two projected-frequency opacity coefficients
 are read once. Use no ground truth, targets or novel cameras during fitting.
 """
@@ -12,6 +12,7 @@ from .r33_model import cameras,set_rgb,verify_w,adjoint
 from .r33_light import direction
 from .r33_adapt import query
 from .r32_motion import arr,T,precise
+N=data.N
 STEPS=(0,1,4,8,16,24)
 PIXELS=448*672
 def prepare_light(bank,M,rule):
@@ -40,7 +41,7 @@ def load(scene,pin,front,geo):
     w=Q.load(par/'front.npz');a=Q.load(d/'geometry.npz')
     c0=T(a.pop('color0'));geom=sh.tensors(a)
     assert set(a)==set(sh.GEOMETRY)
-    assert torch.equal(c0,T(w['rgb']).reshape(-1,3)/255.) and len(c0)==5*PIXELS
+    assert torch.equal(c0,T(w['rgb']).reshape(-1,3)/255.) and len(c0)==N*PIXELS
     K,E,img,_=trip
     assert np.array_equal(E,w['E'])
     H=(geom['xyz'],geom['quat'],geom['scale'],c0,geom['axis'][:,1:].contiguous())
@@ -49,8 +50,8 @@ def load(scene,pin,front,geo):
     return M,w,dict(full=full,std=cameras(w)),geom,c0,rec.sha(d/'verified.json'),meta
 def conditioning(S,L):
     views,h,bar1,ad=S
-    assert len(views)==10 and ad<1.e-6
-    for i in range(5):assert torch.equal(views[i]['d'],views[i+5]['d'])
+    assert len(views)==2*N and ad<1.e-6
+    for i in range(N):assert torch.equal(views[i]['d'],views[i+N]['d'])
     lam=linear.penalty(h,L,.035)
     if L==1:
         origin,P,err=base.prepare_preconditioner(views,h,bar1,.035,True)
@@ -62,12 +63,12 @@ def conditioning(S,L):
     for j in range(0,len(h),24576):
         r=slice(j,j+24576)
         v=torch.stack([m['v'][r] for m in views],1)
-        x=sh.design(torch.stack([m['d'][r] for m in views[:5]],1),L)
-        mu=linear.center(x.double(),v[:,:5].double()+v[:,5:].double()).float()
+        x=sh.design(torch.stack([m['d'][r] for m in views[:N]],1),L)
+        mu=linear.center(x.double(),v[:,:N].double()+v[:,N:].double()).float()
         mu[:,:3]=bar1[r]
         origin[r]=mu
         u=(x-mu[:,None]).double()
-        A=torch.bmm(u.transpose(1,2),(v[:,:5].double()+v[:,5:].double())[:,:,None]*u)
+        A=torch.bmm(u.transpose(1,2),(v[:,:N].double()+v[:,N:].double())[:,:,None]*u)
         A+=torch.diag(lam.double())[None]
         inv,info=torch.linalg.inv_ex(A,check_errors=False)
         assert info.abs().max()==0
@@ -82,7 +83,7 @@ def fit(S,c0,L,folder,geom):
     t=time.monotonic()
     views,h,_,adj=S
     bar,P,err,lam=conditioning(S,L)
-    U=[sh.design(v['d'],L)-bar for v in views[:5]]
+    U=[sh.design(v['d'],L)-bar for v in views[:N]]
     denom=(h+.035)[:,None]
     c=c0.clone();y=c.clone();B=c0.new_zeros((len(c0),sh.width(L),3));T1=B
     best=math.inf;records=[];images=[]
@@ -91,7 +92,7 @@ def fit(S,c0,L,folder,geom):
         if step:
             j=step-1;g=.035*(y-c0);b=lam[None,:,None]*T1
             for no,v in enumerate(views):
-                u=U[no%5];x=colors(y,T1,u)
+                u=U[no%N];x=colors(y,T1,u)
                 _,a,_=adjoint(v['cam'],set_rgb(v['op'],x),v['y'])
                 grad=v['weight']*a;g+=grad;b+=u[:,:,None]*grad[:,None,:]
             nex=(y-g/denom).clamp(0,1);mom=j/(j+3.)
@@ -102,7 +103,7 @@ def fit(S,c0,L,folder,geom):
         cost=c0.new_zeros(());clipped=c0.new_zeros(());deployment=c0.new_zeros(())
         val=.035*(c-c0).square().sum()+(B.square()*lam[None,:,None]).sum()
         for no,v in enumerate(views):
-            x=colors(c,B,U[no%5])
+            x=colors(c,B,U[no%N])
             pred=render(v['cam'],*set_rgb(v['op'],x))['rgb']
             rgb=render(v['cam'],*set_rgb(v['op'],x.clamp(0,1)))['rgb']
             mse=(pred-v['y']).square().mean()
@@ -110,15 +111,15 @@ def fit(S,c0,L,folder,geom):
             cost+=v['weight']*(pred-v['y']).square().sum()
             deployment+=v['weight']*(rgb-v['y']).square().sum()
             clipped+=((x<0)|(x>1)).sum()
-            images.append(dict(L=L,step=step,source=no%5,role='full' if no<5 else 'std',
+            images.append(dict(L=L,step=step,source=no%N,role='full' if no<N else 'std',
                 mse=float(mse),deployment=float(dep),psnr=float(-10*torch.log10(dep.clamp_min(1.e-16)))))
-        div=5*3*PIXELS
+        div=N*3*PIXELS
         obj=float((cost+val)/div)
         assert math.isfinite(obj) and torch.isfinite(B).all()
         if obj<best:
             best=obj;choice=step;cc=c;bb=B
         row=dict(L=L,step=step,obj=obj,mse=float(cost/div),reg=float(val/div),deployment=float(deployment/div),
-             clip=float(clipped/(c0.numel()*10)),choice=choice,adjoint=adj,inverse=err,
+             clip=float(clipped/(c0.numel()*2*N)),choice=choice,adjoint=adj,inverse=err,
              shift=float((c-c0).abs().mean()),elapsed=time.monotonic()-t)
         print('COLOR5',L,step,choice,obj,row['deployment'],row['elapsed'],flush=True)
         records.append(row)
@@ -132,9 +133,9 @@ def fit(S,c0,L,folder,geom):
         with rec.produce(chosen) as f:sh.encode(f,dict(geom,color=cc,coeff=bb,origin=bar))
     q=sh.read(path)
     assert all(np.array_equal(sh.numpy(out[k]),q[k]) for k in q)
-    assert sh.inspect(q)==(5*PIXELS,L)
+    assert sh.inspect(q)==(N*PIXELS,L)
     exported=sh.tensors(q)
-    for no,v in enumerate(views[5:]):
+    for no,v in enumerate(views[N:]):
         desired=colors(c,B,sh.design(v['d'],L)-bar)
         assert torch.equal(sh.raw(exported,v['d']),desired)
     return records,images,dict(L=L,step=24,file=path.name,bestfile=chosen.name,selected=choice,
