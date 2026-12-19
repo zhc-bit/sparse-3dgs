@@ -30,8 +30,8 @@ def calc(n,v,key,pred,proof,y,mask,zone,areas,stats):
     assert abs(s/n0-row['L200'])<1.e-5,(v,key,s/n0,row['L200'])
     vals=dict(loss=err,gap=miss.double()*200,err5=err*((err>5)&~miss),err20=err*((err>20)&~miss),pixels=torch.ones_like(err))
     common=dict(scan=n,arm=key,camera=v,held=int(v in N.COMMON),n=n0,L200=float(row['L200']),miss=int(row['miss']),**stats)
-    a=torch.stack([q[mask] for q in vals],1);m=torch.stack([b[mask] for b in areas],0).double()
-    z=(zone%8).long();assert z.numel()==n0
+    a=torch.stack([q[mask] for q in vals.values()],1);m=torch.stack([b[mask] for b in areas],0).double()
+    z=(zone%8).long().reshape(-1);assert z.numel()==n0
     code=torch.nn.functional.one_hot(z,8).T.double()
     # foreground total plus each mutually exclusive source-state code
     blocks=torch.cat([m,code],0)@a
