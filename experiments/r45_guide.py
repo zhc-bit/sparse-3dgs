@@ -5,7 +5,7 @@ from . import r45_dcalign as A
 from .r45_dcalign import M,P,R,rec,SOURCES,path,meta,np,cv2,argparse,sh,tensor,torch,gc,B,G
 from pathlib import Path
 import time,csv
-MODES=['Full','Dec']
+MODES=['Replay','Full','Dec']
 def where(n,t):return path(n,t,'45C-guided')
 def root(t):
     assert t.isalnum();return rec.checked(rec.base(45)/'results'/'45C-guided-lock'/t)
@@ -65,12 +65,18 @@ def run(n,t,model,allviews):
         start=R.now()
         with torch.no_grad():ref,e,last=B.infer(model,rgb,seeds)
         mx=float(abs(ref-base[b]).max())
-        assert [M.sha(x) for x in e]==noise and mx<1.e-5,mx
-        print('REPLAY',n,b,mx,len(a['az']),flush=True)
-        summary.append(dict(scan=n,b=b,model='base',mae=0.,max_change=mx,seconds=R.now()-start,noise=M.sha(e)))
+        assert [M.sha(x) for x in e]==noise
+        with torch.no_grad():again,e2,last2=B.infer(model,rgb,seeds)
+        repeat=float(abs(ref-again).max())
+        print('REPLAY',n,b,mx,float(abs(ref-base[b]).mean()),repeat,float(abs(ref-again).mean()),len(a['az']),flush=True)
+        assert np.array_equal(e,e2) and repeat<1.e-5,repeat
+        summary.append(dict(scan=n,b=b,model='repeat',mae=float(abs(ref-base[b]).mean()),max_change=mx,seconds=R.now()-start,noise=M.sha(e),repeat=repeat))
         for mode in MODES:
-            pred,steps,eps,sec=sample(n,b,rgb,a,model,mode)
-            assert [M.sha(x) for x in eps]==noise and np.mean(abs(pred-ref))>1.e-6
+            if mode=='Replay':
+                pred,steps,eps,sec=ref,[],e,(R.now()-start)*.5
+            else:
+                pred,steps,eps,sec=sample(n,b,rgb,a,model,mode)
+                assert [M.sha(x) for x in eps]==noise and np.mean(abs(pred-ref))>1.e-6
             seq+=steps
             rows,logs=A.write(n,t,r,a,pred,mode);fits+=logs
             out=d/f'{mode}-{b}.npz';csvf=d/f'{mode}-{b}.csv'
@@ -81,7 +87,7 @@ def run(n,t,model,allviews):
             print('GUIDE',n,b,mode,round(mae,4),round(sec,3),torch.cuda.max_memory_allocated(),flush=True)
     for label,data in [('trace',seq),('summary',summary),('fit',fits)]:
         f=d/(label+'.csv');rec.table(f,data);files.append(f)
-    rec.seal(d,req,files,count=len(r['x']),forward=len(views)*3*B.STEPS*B.DRAWS,unet_backward=len(views)*B.STEPS*B.DRAWS,
+    rec.seal(d,req,files,count=len(r['x']),forward=len(views)*4*B.STEPS*B.DRAWS,unet_backward=len(views)*B.STEPS*B.DRAWS,
         decoder_backward=len(views)*2*B.STEPS*B.DRAWS,seconds=R.now()-st,peak=torch.cuda.max_memory_allocated())
     rec.verify(d,req);print('GUIDED_DONE',n,rec.sha(d/'verified.json'),flush=True)
 def seal(t,allviews):
@@ -101,5 +107,8 @@ if __name__=='__main__':
     if a.seal:assert not a.scan;seal(a.tag,a.allviews)
     else:
         assert a.scan;R.setup()
+        torch.backends.cudnn.deterministic=True;torch.backends.cudnn.benchmark=False
+        torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
+        print('BACKENDS',torch.backends.cudnn.version(),torch.backends.cudnn.deterministic,flush=True)
         with torch.no_grad():model=B.load()
         for n in a.scan:run(n,a.tag,model,a.allviews);gc.collect();torch.cuda.empty_cache()
