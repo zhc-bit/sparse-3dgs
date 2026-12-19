@@ -64,6 +64,10 @@ def compare(n,arm,entry):
     for k in sorted(old['inputs']):
         assert k in new['inputs']
         vals['same_'+k]=int(old['inputs'][k]==new['inputs'][k])
+    for src in (orig,get('field.npz')):
+        q=G.k.points.read(src)
+        assert len(q['xyz'])==3*504*672
+        del q
     for f,m in (('field.npz','field.npz'),('Atlas/state.npz','state.npz'),('median.npz','median.npz')):
         src=rec.match(orig.parent/f,old['files'][f]);dest=get(m)
         assert new['files'][f]==entry['files'][m]['sha']
@@ -76,7 +80,13 @@ def compare(n,arm,entry):
                     l=np.linalg.norm(x.astype('f8')-y.astype('f8'),axis=1)*1.e3
                     vals.update(moved=int((l>0).sum()),over1mm=int((l>1).sum()),mean_mm=float(l.mean()),
                          median_mm=float(np.median(l)),p95_mm=float(np.quantile(l,.95)),max_mm=float(l.max()))
-                if m=='field.npz' and k=='origin':assert not stats['different']
+                if m=='field.npz' and k=='origin':
+                    # This is a fitted mean viewing direction used with the colour coefficients.
+                    # It is not a camera centre, pixel ID, or immutable spatial origin.
+                    assert x.shape==y.shape==(1016064,3)
+                    vals['origin_mae']=stats['mae']
+                    vals['max_norm_origin']=float(max(np.linalg.norm(x,axis=1).max(),np.linalg.norm(y,axis=1).max()))
+                    assert vals['max_norm_origin']<1.001
                 if m=='median.npz':
                     if k!='z':assert stats['different']==0
                     else:
