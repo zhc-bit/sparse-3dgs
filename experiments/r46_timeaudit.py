@@ -47,7 +47,7 @@ def check_m(part,o,ref,row,arm,stages):
     anchors=[v['anchor_hash'] for v in src['prior']]==proof['anchor']
     same_z=proof['inputs']['z']==digest(x['z']);same_d=proof['inputs']['disp']==digest(x['disp'])
     info=dict(sfm_changes=diff,anchors=int(anchors),depth=int(same_z),disparity=int(same_d),
-             initial=int(anchors and same_z and same_d and not diff),official=int(o['native_mesh']==row['meshes'][arm+'-official']['sha']))
+             initial=int(anchors and same_z and same_d and not diff),official_exact=int(o['native_mesh']==row['meshes'][arm+'-official']['sha']))
     if arm=='M1':
         p=rec.match(part/'diagnostic.npz',proof['diagnostic'])
         with np.load(p,allow_pickle=False) as y:
@@ -115,7 +115,7 @@ def collect(a):
                 rows+=u;stamps+=v;group+=u
             med=lambda key:round(stats.median(r[key] for r in group),3)
             print('COST_OK',n,arm,len(group),med('field'),med('common'),med('end'),
-                *(sum(r.get(k,0) for r in group) for k in ['model','mesh','initial','official','median','layer']),flush=True)
+                *(sum(r.get(k,0) for r in group) for k in ['model','mesh','initial','official_exact','median','layer']),flush=True)
     assert len(rows)==len({(r['scan'],r['arm'],r['launch'],r['part']) for r in rows})
     dest=rec.checked(rec.base(46)/'results/46D-times'/a.output)
     req=dict(tag=a.tag,rows=len(rows),inputs=G.ROOT,move=Z.PINS,timing=list(dict.fromkeys(r['seal'] for r in rows)),
