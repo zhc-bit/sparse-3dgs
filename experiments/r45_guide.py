@@ -69,6 +69,7 @@ def run(n,t,model,allviews):
         with torch.no_grad():again,e2,last2=B.infer(model,rgb,seeds)
         repeat=float(abs(ref-again).max())
         print('REPLAY',n,b,mx,float(abs(ref-base[b]).mean()),repeat,float(abs(ref-again).mean()),len(a['az']),flush=True)
+        print('NOISE',M.sha(e),M.sha(e2),'FINAL',M.sha(last),M.sha(last2),flush=True)
         assert np.array_equal(e,e2) and repeat<1.e-5,repeat
         summary.append(dict(scan=n,b=b,model='repeat',mae=float(abs(ref-base[b]).mean()),max_change=mx,seconds=R.now()-start,noise=M.sha(e),repeat=repeat))
         for mode in MODES:
@@ -110,5 +111,13 @@ if __name__=='__main__':
         torch.backends.cudnn.deterministic=True;torch.backends.cudnn.benchmark=False
         torch.backends.cuda.matmul.allow_tf32=False;torch.backends.cudnn.allow_tf32=False
         print('BACKENDS',torch.backends.cudnn.version(),torch.backends.cudnn.deterministic,flush=True)
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cuda.enable_flash_sdp(False)
+        torch.backends.cuda.enable_mem_efficient_sdp(False)
+        torch.backends.cuda.enable_math_sdp(True)
+        torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction=False
+        from diffusers.models.attention_processor import AttnProcessor
         with torch.no_grad():model=B.load()
+        model[0].set_attn_processor(AttnProcessor())
+        model[1].set_attn_processor(AttnProcessor())
         for n in a.scan:run(n,a.tag,model,a.allviews);gc.collect();torch.cuda.empty_cache()
