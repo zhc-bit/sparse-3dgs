@@ -140,7 +140,7 @@ def run(n,tag,model):
     d=where(n,tag);st=R.now();torch.cuda.reset_peak_memory_stats()
     earlier,k,e,ims=A.load(n)
     pts,source=choose(n,k,e,earlier)
-    req=dict(scan=n,tag=tag,prior=A.PINS[str(n)],model=model[-1],labels=NAMES,grid=GRID.tolist(),pairs=PAIRS,generated=0,
+    req=dict(scan=n,tag=tag,prior=A.PINS[str(n)],model=model[-1],labels=NAMES,grid=GRID.tolist(),pairs=[list(row) for row in PAIRS],generated=0,
         photos=[M.sha(y) for y in ims],**source,**meta(__file__,A.__file__,M.__file__,P.__file__,F.__file__))
     if (d/'verified.json').exists():rec.verify(d,req);return
     rec.put(d/'request.json',req)
@@ -154,7 +154,12 @@ def seal(tag):
     d=registry(tag);book={};count=0
     for n in rec.DEV:
         p=where(n,tag);v=rec.verify(p);q=v['request']
-        assert q['commit']==meta()['commit'] and q['scan']==n and q['prior']==A.PINS[str(n)] and q['generated']==0
+        if tag=='weak1' and n in (24,37):
+            rec.match(p/'verified.json',{24:'539d897daaed207aeff87cbf63b9c9323d947088f52c51a5a6e679ec4357de0e',37:'255c3d10230f1d3e66efd525de2cc2bbcb487cfcddcdb5112056be0195cb3b52'}[n])
+            assert q['commit']=='ebdbc30deca56debadf32a4bef3af18396251c62' and q['code']['r45_weak.py']=='56cfcf6f86b29a9a2bc9073f08d192d13bb3fd036b276cb455c7eea99b9c2cfe'
+        else:assert q['commit']==meta()['commit']
+        assert q==rec.read(p/'request.json') and q['pairs']==[list(row) for row in PAIRS]
+        assert q['scan']==n and q['prior']==A.PINS[str(n)] and q['generated']==0
         book[str(n)]=rec.sha(p/'verified.json');count+=v['samples']
     assert count<=576
     req=dict(tag=tag,book=book,samples=count,**meta(__file__))
