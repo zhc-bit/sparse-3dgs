@@ -119,7 +119,7 @@ def audit(n,tag,prior):
     t=R.now();torch.cuda.reset_peak_memory_stats();lock(tag,'check',prior)
     v=where(n,tag,'check');lock(tag,'guard',rec.verify(v)['request']['previous'])
     a,b,i,p,_=P.actual(n,'fit','D1');c,e,j,r,extra=P.actual(n,'check','D1')
-    req=dict(referee=[p,r],codeRef=rec.sha(extra[0]),**base(n,tag,'audit',prior))
+    req=dict(referee=[p,r],codeRef=rec.sha(R.Path(extra[0]).resolve()),**base(n,tag,'audit',prior))
     d=where(n,tag,'audit')
     if (d/'verified.json').exists():rec.verify(d,req);return
     rec.put(d/'request.json',req);runs={};tasks=[];summary=[]
