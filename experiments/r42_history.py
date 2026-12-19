@@ -12,8 +12,38 @@ S={'32':('sparse-round32/job-13132146/32FNative',[24,37,40,106]),
    '33':('sparse-round33/job-1494311/33M',[24,37,40,106]),
    '34':('sparse-round34/job-1494311/34M',[24,37,40,106]),
    '34MT':('sparse-round34/job-1494311/34MT',[55,63,65,69,83,97])}
+D=(24,37,40,106)
+SEEN=(55,63,65,69,83,97)
+R4='sparse-round4/audit-1119582/c4-surface/'
+R6='sparse-round6/job-1221425/'
+R34='sparse-round34/job-1494311/'
+EXTRA={
+  'sr':[(R34+'34Sr',D,'model',(1500,3500),5500)],
+  'st':[(R34+'34ST',SEEN,'model',(1500,3500),5500)],
+  'shared33':[('sparse-round33/job-1494311/33M',D,'models/shared_native',range(1000,6000,1000),6000)],
+  'shared34':[(R34+'34M',D,'models/shared_native',range(1000,6000,1000),6000),
+              (R34+'34MT',SEEN,'models/shared_native',range(1000,6000,1000),6000)],
+  'i3':[(R4+'i3-matched',D,'model',range(1000,6000,1000),6000)],
+  'early4':[(R4+p,D,f,(7250,),7500) for p,f in
+            [('c5-mesh-target-v3','train'),('c5-prefix','prefix'),('c5-prefix','vanilla'),
+             ('c5-proxy-v2','vanilla'),('c5-proxy-v2','proxy')]],
+  'early6':[(R6+p,D,f,(7250,),7500) for p,f in
+            [('6A','vanilla'),('6A2','prefix'),('6A3','train'),
+             ('6BC/i1-a4','train'),('6BC/i1-a5','train'),('6BC/i3-a5','train'),('6BC/i3-vanilla','train'),
+             ('6Split/i1-area','train'),('6Split/i1-conflict','train')]]}
+def pairs(group):
+    for d,scans,arm,steps,last in EXTRA[group]:
+        for n in scans:
+            p=ROOT/d/f'scan{n}'/arm
+            for step in steps:
+                assert step<last and n in D+SEEN
+                yield p/f'chkpnt{step}.pth',p/f'chkpnt{last}.pth'
+def terminal(p):
+    return {q:last for key in EXTRA for q,last in pairs(key)}.get(p,p.parent/'chkpnt6000.pth')
 def candidates(group):
-    if group=='4':
+    if group in EXTRA:
+        for p,_ in pairs(group):yield p
+    elif group=='4':
         d=ROOT/'sparse-round4/audit-1119582/c4-surface'
         for n in (24,37,40,106):
             for arm in ('i3-matched','c4-patch','c4-adaptive','c5-prefix'):
@@ -86,7 +116,7 @@ def seal(p):
     s=signature(p);dst,meta=names(p)
     assert not dst.exists() and not meta.exists()
     if p.suffix=='.pth':
-        last=p.parent/'chkpnt6000.pth'
+        last=terminal(p)
         assert signature(last)[2]>50000000 and p!=last
     assert 50000000<s[2]<2000000000
     def pack(f):
@@ -131,7 +161,7 @@ def run(p,action):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('action',choices=('list','pack','compact','restore','check'))
-    p.add_argument('--group',choices=('4',*S))
+    p.add_argument('--group',choices=('4',*S,*EXTRA))
     p.add_argument('--one')
     p.add_argument('--slot',type=int,default=0);p.add_argument('--slots',type=int,default=1)
     p.add_argument('--limit',type=int,default=10000);p.add_argument('--pin')
@@ -139,7 +169,7 @@ def main():
     assert __debug__ and a.slots>0 and 0<=a.slot<a.slots and a.limit>0
     assert bool(a.group)!=bool(a.one) and ROOT in Path.cwd().resolve().parents
     seq=[]
-    for key in ([a.group] if a.group else ['4',*S]):
+    for key in ([a.group] if a.group else ['4',*S,*EXTRA]):
         for path in candidates(key):
             if a.one and a.one!=str(path.relative_to(ROOT)):continue
             if path.is_file() or path.with_name(path.name+'.vrarch.json').is_file():
