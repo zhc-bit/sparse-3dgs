@@ -1,7 +1,8 @@
 """Measure immutable R46A2 on the identical 25 camera bank and check every geometry buffer."""
 from . import r46_color as C,r46_score as A
 from .r46_color import R,G,rec,sh,k,SIX,PARENTS,SOLVERS,np,torch,cv2,Path,argparse,gc
-from .r46_score import V,Zones,io,arr
+from .r46_score import V,Zones,io
+from .r32_motion import arr
 import time,csv
 def lookup(arm,n,t,h):
     p=C.book(t);rec.match(p/'verified.json',h)
@@ -48,7 +49,7 @@ def run(n,arm,t,h):
             if key=='Parent':orig=rows
             assert len(rows)==len(orig)==3
             for a,b in zip(rows,orig):
-                assert all(a[x]==b[x] for x in ['camera','part','n','miss','L200','L5','hit'])
+                assert all(a[x]==b[x] for x in ['camera','part','n','miss','L200','L5','mean_alpha','pixels'])
             metrics+=rows
     assert len(digests)==75 and len(metrics)==225
     results=[]
