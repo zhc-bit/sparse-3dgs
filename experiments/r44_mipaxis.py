@@ -69,7 +69,7 @@ def check():
             A=R/scale+transpose(a)@a
             P=inv(A)
             coeff=P@transpose(u)
-            b=torch.randn(101,n,3,dtype=torch.double)
+            b=torch.randn(101,n,3,dtype=torch.double)*v[:,:,None]
             q=coeff@b
             errors=[(Rref-R).abs().max(),(A@P-identity(A)).abs().max(),
                     (A@q-transpose(u)@b).abs().max(),(q[:2]).abs().max()]
