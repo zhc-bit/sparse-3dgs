@@ -4,7 +4,7 @@ is linked by digest. No view from this process can affect layer construction.
 """
 import numpy as np,torch,cv2,time,argparse
 from . import r44_rearbook as reg, r44_backlayer as B, r44_assess as A
-from .r44_assess import (scorepath,book44,E,score43,rec,sh,sub,geo,v42,renderer,target,ready,
+from .r44_assess import (scorepath,book44,E,score43,rec,sh,sub,taxonomy,geo,v42,renderer,target,ready,
   bank34,EXAMPLES,predict,read_parent,regions,byte,msha,arr,R)
 def live(t,k,e):
     obj,a,name,policy=t
