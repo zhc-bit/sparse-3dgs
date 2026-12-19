@@ -44,8 +44,19 @@ def record_processes():
     real=subprocess.Popen
     class Proc(real):
         def __init__(self,*a,**kw):
+            requested=a[0] if a else kw.get('args')
+            self.external=bool(isinstance(requested,list) and len(requested)>=6 and requested[2:4]==['-u','-c'] and 'torch.cuda.max_memory_allocated' in requested[4])
+            self.written=False
+            t=time.monotonic()
             super().__init__(*a,**kw)
+            self.launch=t
             with open(LOG/'child-pids.txt','a') as f:f.write(str(self.pid)+' '+str(time.monotonic())+'\n')
+        def wait(self,*a,**kw):
+            result=super().wait(*a,**kw)
+            if self.external and not self.written:
+                with open(LOG/'gpu-intervals.txt','a') as f:f.write(f'{self.pid} {self.launch} {time.monotonic()} {result}\n')
+                self.written=True
+            return result
     return patch.object(subprocess,'Popen',Proc)
 def measured_k(a,m,d,b,start,ev):
     from . import r46_timecast as ext
@@ -94,6 +105,20 @@ def measured_m(a,m,d,b,start,ev):
     if not a.front:
         result.update(sizes,mesh_bytes=(b/'common.ply').stat().st_size)
     return result
+def driver_identity():
+    # Post-measurement challenge: map this local PID to the driver's namespace on the assigned device.
+    dev=os.environ['CUDA_VISIBLE_DEVICES']
+    def report():
+        value=subprocess.check_output(['nvidia-smi','-i',dev,'--query-compute-apps=pid,used_memory','--format=csv,noheader,nounits'],text=True)
+        return {int(line.split(',')[0]):int(line.split(',')[1]) for line in value.splitlines() if line}
+    gc.collect();torch.cuda.empty_cache();torch.cuda.synchronize()
+    a=report()
+    block=torch.empty(259*1048576,device='cuda',dtype=torch.uint8).fill_(1);torch.cuda.synchronize()
+    b=report();del block;torch.cuda.empty_cache();torch.cuda.synchronize();c=report()
+    assert set(a)==set(b)==set(c) and len(a)==1,(a,b,c)
+    index=next(iter(a))
+    assert 252<=b[index]-a[index]<=268 and abs(a[index]-c[index])<=2,(a,b,c)
+    (LOG/'driver-check.txt').write_text(' '.join(map(str,[os.getpid(),index,a[index],b[index],c[index]]))+'\n')
 def execute(a):
     global LOG
     LOG=LAB/a.tag
@@ -113,6 +138,7 @@ def execute(a):
         else:
             assert not a.front
             C.run(a)
+    driver_identity()
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('arm',choices=['K','Native','M0','M1']);p.add_argument('scan',type=int,choices=SIX)

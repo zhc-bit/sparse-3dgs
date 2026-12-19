@@ -70,7 +70,26 @@ def run(a,n,arm,repeat):
     if (target/'child-pids.txt').is_file():
         ids.update(int(x.split()[0]) for x in (target/'child-pids.txt').read_text().splitlines())
     assert int((target/'worker-pid.txt').read_text())==p.pid
-    exclusive=bool(seen.issubset(ids) and p.pid in seen and samples and seen and len(seen)<=maximum and errors==0 and max(len(x[3]) for x in samples)<=limit)
+    own,index,m0,m1,m2=map(int,(target/'driver-check.txt').read_text().split())
+    assert own==p.pid and 252<=m1-m0<=268 and abs(m2-m0)<=2
+    receipts['driver-check.txt']=sha(target/'driver-check.txt')
+    apps={index};intervals=[]
+    if arm in ('M0','M1'):
+        path=target/'gpu-intervals.txt';receipts[path.name]=sha(path)
+        records=path.read_text().splitlines()
+        assert len(records)==2*(warm+1)
+        for line in records:
+            pid,lo,hi,rc=line.split();lo=float(lo);hi=float(hi)
+            assert int(pid) in ids and int(rc)==0 and hi>lo
+            inside=[x for x in samples if lo<=x[0]<=hi]
+            guests={i for row in inside for i in row[3] if i!=index}
+            assert len(guests)==1 and not guests&apps,(line,guests,apps)
+            guest=next(iter(guests));apps.add(guest)
+            guest_times=[r[0] for r in samples if guest in r[3]]
+            assert len(guest_times)>=2 and min(guest_times)>=lo-.5 and max(guest_times)<=hi+.5
+            assert all(index in r[3] for r in inside if guest in r[3])
+            intervals.append(dict(pid=int(pid),driver=guest,lo=lo,hi=hi,samples=len(guest_times)))
+    exclusive=bool(seen==apps and index in seen and samples and len(seen)==maximum and errors==0 and max(len(x[3]) for x in samples)<=limit)
     for rep in range(1+warm):
         part='warm'+str(rep) if rep else 'cold'
         f=target/part/'verified.json';r=read(f);receipts[str(f.relative_to(target))]=sha(f)
@@ -121,7 +140,7 @@ def run(a,n,arm,repeat):
     for f in ('worker-pid.txt','child-pids.txt'):
         if (target/f).exists():receipts[f]=sha(target/f)
     receipts.update({'gpu.csv':sha(trace),'pipeline.log':sha(log)})
-    put(seal,dict(request=ident,records=details,process_wall=wall,pids=sorted(seen),errors=errors,
+    put(seal,dict(request=ident,records=details,process_wall=wall,pids=sorted(seen),driver_worker=index,children=intervals,errors=errors,
         exclusive=exclusive,receipts=receipts))
     assert exclusive,(tag,seen,errors)
 
