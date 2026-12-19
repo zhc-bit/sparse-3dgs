@@ -1,101 +1,72 @@
-"""45C7 independent pre-locked read. Oracle here is a bound, not a predicted update."""
-from . import r45_peakselect as S,r45_withdrawread as V
-from .r45_withdrawread import table,subset,W,H,U,R,rec,meta,np,time,Path,argparse
-FRESH='68a2293062bf3fc2963b3fce47110821f615ce311dd7bfdd222a56d55ffe6538'
-def recover(p,a,k):
-    i=p['task'];s=p['side'];j=p['grid'];step=p['delta'];N=len(a)
-    assert np.all((p['corr']>=.5)&(p['texture']>=.02)&(abs(j-48)>=2))
-    np.testing.assert_allclose(step,np.clip(.25*p['axis']*(j-48)*.0005,-.006,.006),atol=1.e-10,rtol=0.)
-    raw=p['corr']-p['old'];base=raw.copy()
-    if k=='Center':base=raw+.04*p['C_Dec']
-    elif k=='Frozen':base=raw+.04*(p['C_Dec']+p['S_Frozen'])
-    elif k!='RGB':
-        m='Dec' if k=='Reproject' else k
-        base=raw+.04*(p['C_'+m]+p['S_'+m])
-    np.testing.assert_allclose(base,p[k],rtol=0,atol=1.e-13)
-    # Separate row-wise verification of ties, threshold, and no-peak behavior.
-    best={}
-    for index,(v,t,b,r) in enumerate(zip(base,i,s,j)):
-        item=(-v,abs(r-48),b,r,index)
-        if t not in best or item<best[t]:best[t]=item
-    keep=np.array([(best[m][-1] if m in best and -best[m][0]>=.04 else -1) for m in range(N)])
-    np.testing.assert_allclose(H.vector(a,k),np.where(keep<0,0.,step[keep]),atol=1.e-12,rtol=0)
-    return keep
-def check(n,name,d,v):
-    raw=table(d,'proposals',v);det=table(d,'details',v)
-    a=subset(raw,n,name);b=subset(det,n,name);tag=f'{n}-{name}.npz'
-    with np.load(rec.match(d/tag,v['files'][tag]),allow_pickle=False) as f:p=dict(f)
-    i=p['task'];x=H.vector(a,'cls').astype(int)
-    assert np.array_equal(x[i],p['cls']) and np.array_equal(np.bincount(i,minlength=len(a)),H.vector(b,'peaks'))
-    for k in S.CTRL:
-        idx=recover(p,a,k)
-        assert np.array_equal(idx,H.vector(b,k+'_row'))
-    main=H.vector(a,'Reproject')!=0
-    assert np.array_equal(main,H.vector(a,'SameSites')!=0)
-    assert np.array_equal(np.bincount(x[main],minlength=4),np.bincount(x[H.vector(a,'ByCount')!=0],minlength=4))
-    return a,b,p
-def parts(x):
-    return [('single',x==0),('multi',x==1),('conflict',x==2),('stable',x==3),('weak',x<2)]
-def diagnose(n,name,a,b,p,truth):
-    i=p['task'];step=p['delta'];N=len(a)
-    z=H.vector(truth,'center');t=H.vector(truth,'depth');good=t>.1
-    e0=abs(z-t)*1000.;oracle=e0.copy()
-    np.minimum.at(oracle,i,abs(z[i]+step-t[i])*1e3)
-    orig=abs(z[i]+4*step-t[i])*1e3
-    upper=e0.copy();np.minimum.at(upper,i,orig)
-    # Oracle only over permitted actions. Central K is always admissible.
-    q=H.vector(a,'Reproject');moved=q!=0.
-    e1=abs(z+q-t)*1e3;assert (e1>=oracle-1.e-8).all()
-    pt=H.vector(b,'peaks')>0;x=H.vector(a,'cls').astype(int)
-    rows=[];audit=[]
-    for label,band in [('all',good),('0to1',e0<=1.),('1to5',(e0>1.)&(e0<=5.)),
-                     ('5to11',(e0>5.)&(e0<=11.)),('11to20',(e0>11.)&(e0<=20.)),('over20',e0>20.)]:
-        for group,mask in parts(x):
-            g=good&band&mask
-            cnt=lambda c:int((c&g).sum())
-            r=dict(scan=n,model=name,group=group,band=label,valid=int(g.sum()),available=cnt(pt),selected=cnt(moved),
-                base5=cnt(e0<=5),hit5=cnt(e1<=5),ideal5=cnt(oracle<=5),far5=cnt(upper<=5),
-                no5=cnt((oracle>5)&(e0<=11)),up5=cnt((e1<=5)&(e0>5)),down5=cnt((e1>5)&(e0<=5)),
-                win20=cnt((e1<=20)&(e0>20)),loss20=cnt((e1>20)&(e0<=20)),
-                accurate=cnt(e1<e0),inferior=cnt(e1>e0),gain=float((e0-e1)[g].sum()),upper=float((e0-oracle)[g].sum()))
-            for key in ('RGB','ByCount','Frozen','Center','SameSites'):
-                delta=H.vector(a,key);other=abs(z+delta-t)*1000.
-                r[key+'_different']=cnt(q!=delta)
-                r[key+'_better']=cnt(e1<other);r[key+'_worse']=cnt(e1>other)
-                r[key+'_extra']=float((other-e1)[g].sum())
-            rows.append(r)
-    for j in range(N):
-        m=int(b[j]['Reproject_row'].split('.')[0]);assert (m>=0)==moved[j]
-        assert m<0 or int(i[m])==j
-        audit.append(dict(scan=n,model=name,task=j,cls=int(x[j]),valid=int(good[j]),peaks=int(float(b[j]['peaks'])),
-              K=float(e0[j]) if good[j] else '',trial=float(e1[j]) if good[j] else '',oracle=float(oracle[j]) if good[j] else '',
-              chosen=int(moved[j]),shift=float(p['S_motion'][m]) if moved[j] else '',near=float(p['S_near'][m]) if moved[j] else ''))
-    return rows,audit
-def run(t,h):
-    start=time.monotonic();d=S.I.home(t,'peaks');rec.match(d/'verified.json',h);v=rec.verify(d)
-    assert v['n']==3981 and v['request']['foot']==S.FOOT
-    for key,pin in v['request']['code'].items():rec.match(Path(__file__).parent/key,pin)
-    methods=v['columns'];assert methods==['K',*S.CTRL,'ByCount','SameSites']
-    all0={(n,k):check(n,k,d,v) for n in rec.DEV for k in W.SAMPLES}
-    meas={'Original':U.ref(),'Repeat':V.baseline(FRESH)[2]}
-    cases=[];stats=[];checks=[];metrics=[]
-    for (n,k),(a,b,p) in all0.items():
-        y=subset(meas[k],n)
-        z=V.independently(n,k,a,y);sc=U.score(n,k,methods,a,b,y);V.validate(z,sc)
-        metrics+=sc;checks+=z;r,q=diagnose(n,k,a,b,p,y);stats+=r;cases+=q
-    final=V.reduce(checks)
-    assert len(cases)==3981 and len(checks)==8*len(methods)*5 and len(stats)==8*5*6
-    for row in final:V.show(row)
-    for name in W.SAMPLES:
-        g=[r for r in stats if r['model']==name and r['band']=='all' and r['group']=='weak']
-        print('PEAK_LIMIT',name,*(sum(x[key] for x in g) for key in ('available','base5','hit5','ideal5','far5','Frozen_different','SameSites_different')))
-    out=S.I.home(t,'scored');req=dict(tag=t,proposal=h,original=U.PIN,repeat=FRESH,**meta(__file__,S.__file__,V.__file__,U.__file__))
-    rec.put(out/'request.json',req);files=[out/'request.json']
-    for label,data in [('metrics',metrics),('verified-sums',checks),('cases',cases),('diagnostic',stats),('summary',final)]:
-        q=out/(label+'.csv');rec.table(q,data);files.append(q)
-    rec.seal(out,req,files,n=len(cases),scores=len(checks),seconds=time.monotonic()-start)
-    rec.verify(out,req)
-    print('C7_VERIFIED',rec.sha(out/'verified.json'),flush=True)
+"""Use referee depths for diagnosis AFTER the 56 peaks have been locked."""
+from . import r45_peakfit as A,r32_restore as Q
+from .r45_peakfit import M,P,R,rec,SOURCES,path,meta,np,cv2,argparse
+import time,csv
+def lookup(d,k,e,x):
+    uv,z=P.project(x,k,e);p,q=np.rint(uv).astype('i8').T
+    assert p.min()>=0 and p.max()<1600 and q.min()>=0 and q.max()<1200
+    y=d[q,p].astype('f8')*.001
+    return z,y
+def score(n,j,x,d,ks,es,k,e,images,mode):
+    pt=x[40];ray=pt-P.center(e[1]);ray/=np.linalg.norm(ray)
+    p=x+M.DEPTHS[:,None,None]*ray
+    s,t=A.profile(p,k,e,images)
+    cols={};keep=np.ones(81,bool);samples=[]
+    for i in (0,1,2):
+        z,y=lookup(d[i],ks[i],es[i],x)
+        good=(y>.1)&(abs(z-y)<=.005)
+        keep&=good
+        cols[f'view{SOURCES[i]}']=int(good.sum())
+        cols[f'err{SOURCES[i]}']=float(abs(z[40]-y[40])*1000.) if y[40]>.1 else -1.
+        uv,_=P.project(x,k[i],e[i]);samples.append(M.samples(images[i],uv[None]))
+    a,b=M.score(samples[0],samples[1]);u,v=M.score(samples[2],samples[1])
+    mid=min(float(a[0]),float(u[0]));texture=min(float(b[0]),float(v[0]))
+    gap=float(s[0]-s[1:].max());admit=int(s[0]>=.8 and t[0]>=.02 and gap>=.04)
+    check=int(mid>=.8 and texture>=.02);err=cols['err25']
+    return dict(scan=n,task=j,mode=mode,both=int(keep.sum()),centre=int(keep[40]),visible=int(keep[40] and keep.sum()>=65),
+        ncc=float(s[0]),gap=gap,texture=float(t[0]),best=int(s.argmax()),read=admit,centreNCC=mid,centreCheck=check,
+        valid=int(err>=0),correct1=int(0<=err<=1),correct5=int(0<=err<=5),**cols)
+def run(tag,seal):
+    p=A.dest(tag);rec.match(p/'verified.json',seal);old=rec.verify(p)
+    assert old['request']['stamps']==A.PINS
+    rows=list(csv.DictReader(open(p/'frozen.csv')));assert len(rows)==56
+    wt=time.monotonic();records=[];blind=[];summaries=[];sources={}
+    for n in rec.DEV:
+        pts,k,e,pics=A.load(n);ks,es=R.src.camera(n,SOURCES)
+        np.testing.assert_allclose(es,e,atol=2.e-6,rtol=0.)
+        raw=[Q.referee(n,c) for c in SOURCES];d=[q[0] for q in raw];sources[str(n)]=[q[1] for q in raw]
+        before=list(csv.DictReader(open(path(n,'blind1','45A-masking')/'checks.csv')))
+        for j,pt in enumerate(pts):
+            fit,=[w for w in rows if int(w['scan'])==n and int(w['task'])==j]
+            plane,ray=A.make(pt,e[1]);z,y=lookup(d[1],ks[1],es[1],plane)
+            valid=(y>.1)&(abs(y-np.where(y[40]>.1,y[40],z[40]))<.05)
+            shifted=plane+ray*((y[40]-z[40])/(ray@es[1,:3,:3][2])) if y[40]>.1 else plane
+            origin=P.center(es[1])
+            conf=origin+(plane-origin)*np.where(valid,y/z,1.)[:,None]
+            peak=plane+ray*A.GRID[int(fit['index'])]
+            for mode,x in [('K',plane),('centre',shifted),('depth',conf),('peak',peak)]:
+                r=score(n,j,x,d,ks,es,k,e,pics,mode)
+                r['depthSupport']=int(valid.sum())
+                if mode=='K':
+                    previous,=[w for w in before if w['method']=='true' and int(w['task'])==j]
+                    assert abs(float(previous['ncc'])-r['ncc'])<.002 and int(previous['read'])==r['read']
+                r['accepted']=int(fit['accepted']) if mode=='peak' else r['read']
+                r['checked']=r['accepted']*r['centreCheck']
+                records.append(r)
+        for mode in ('K','centre','depth','peak'):
+            g=[r for r in records if r['mode']==mode and r['scan']==n]
+            avg=lambda key:float(np.mean([r[key] for r in g]))
+            cnt=lambda key:sum(r[key] for r in g)
+            out=dict(scan=n,mode=mode,total=len(g),valid=cnt('valid'),within1=cnt('correct1'),within5=cnt('correct5'),visible=cnt('visible'),
+                ncc=avg('ncc'),texture=sum(r['texture']>=.02 for r in g),high=sum(r['ncc']>=.8 for r in g),read=cnt('read'),
+                accepted=cnt('accepted'),passed=cnt('checked'),falseAccepted=sum(r['accepted'] and r['valid'] and not r['correct5'] for r in g),
+                falsePassed=sum(r['checked'] and r['valid'] and not r['correct5'] for r in g))
+            print('DIAGNOSTIC45',*out.values(),flush=True);summaries.append(out)
+    dest=rec.checked(rec.base(45)/'results'/'45A-peakread'/tag)
+    req=dict(tag=tag,seal=seal,depth=sources,**meta(__file__,M.__file__,A.__file__,Q.__file__,R.src.__file__))
+    rec.put(dest/'request.json',req);rec.table(dest/'observations.csv',records);rec.table(dest/'summary.csv',summaries)
+    rec.seal(dest,req,[dest/x for x in ('request.json','observations.csv','summary.csv')],seconds=time.monotonic()-wt)
+    rec.verify(dest,req);print('DIAG_READY',rec.sha(dest/'verified.json'),flush=True)
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--tag',required=True);p.add_argument('--proposal',required=True)
-    a=p.parse_args();run(a.tag,a.proposal)
+    p=argparse.ArgumentParser();p.add_argument('--tag',required=True);p.add_argument('--seal',required=True)
+    a=p.parse_args();cv2.setNumThreads(1);run(a.tag,a.seal)
