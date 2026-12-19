@@ -13,12 +13,12 @@ def scorepath(tag,n,key):
     assert key.replace('-','').isalnum()
     return R.location(n,tag,'44A-views')/key
 
-def new_view(n,arm,v,k,e,a,ref,im,y,sets,domains,rim,proof,d,ident,static,ids,mask,zone):
+def new_view(n,arm,v,k,e,a,ref,im,y,sets,domains,rim,proof,d,ident,static,ids,mask,zone,predict_fn=predict):
     stamp=d/'verified.json'
     if stamp.exists():
         r=rec.verify(d,ident);assert r['view']==v;return r
     torch.cuda.synchronize();st=time.monotonic()
-    x=predict(a,k,e)
+    x=predict_fn(a,k,e)
     torch.cuda.synchronize();secs=time.monotonic()-st
     small_checks(x,ref,static)
     rows=measure(n,arm,v,secs,x['rgb'],x['z'],x['alpha'],im,y,sets)
