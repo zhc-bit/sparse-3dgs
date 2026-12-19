@@ -50,7 +50,7 @@ def sources(scene,pin):
         rec.seal(src,req,files)
     rec.verify(src,req)
     assert sorted(q.name for q in (src/'images').iterdir())==[f'{i:06d}.png' for i in range(5)]
-    check=data.colmap(src/'sparse/0')
+    check=data.colmap(src/'sparse/0',training_only=True)
     assert len(check)==5
     for p,v in zip(check,views):
         assert np.allclose(p['E'],v['E'],rtol=0,atol=1.e-12) and p['K']==v['K']

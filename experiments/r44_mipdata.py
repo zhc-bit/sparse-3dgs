@@ -87,7 +87,7 @@ def member(z,entry,out):
     assert 0<len(b)==entry.file_size<300*1024**2
     with rec.produce(out) as fp:fp.write(b)
 
-def colmap(d):
+def colmap(d,*,training_only=False):
     a=io.BytesIO((d/'cameras.bin').read_bytes());b=io.BytesIO((d/'images.bin').read_bytes())
     def read(r,fmt):
         q=struct.Struct('<'+fmt);return q.unpack(r.read(q.size))
@@ -99,7 +99,7 @@ def colmap(d):
         else:fx,x,y=read(a,'3d');fy=fx
         bank[cid]=(model,int(w),int(h),[[fx,0.,x],[0.,fy,y],[0.,0.,1.]])
     assert a.read()==b''
-    num=read(b,'Q')[0];assert 15<=num<=2000
+    num=read(b,'Q')[0];assert (num==5 if training_only else 15<=num<=2000)
     for _ in range(num):
         rid,*pose,cid=read(b,'i7di');name=b''
         for k in range(384):
@@ -109,7 +109,7 @@ def colmap(d):
         key=name.decode();assert re.fullmatch('[A-Za-z0-9_-]+[.](jpg|jpeg|png)',key,re.I),key
         assert key not in entries
         npts=read(b,'Q')[0];b.seek(npts*24,1)
-        assert 0<=npts<=2000000
+        assert (npts==0 if training_only else 0<=npts<=2000000)
         E=np.eye(4);w,x,y,z=pose[:4]
         E[:3,:3]=Rotation.from_quat([x,y,z,w]).as_matrix();E[:3,3]=pose[4:]
         model,W,H,K=bank[cid]
