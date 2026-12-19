@@ -97,10 +97,9 @@ def fit(scene,pin):
         assert error<1e-3
         call('align',sfm,sfm)
         call('refine',sfm,model)
-        files=[model/PLY,model/'cfg_args',sfm/'cameras.json']
-        for stage,out in [('sfm',sfm),('align',sfm),('refine',model)]:
-            files.extend([out/('round2-'+stage+'.json'),out/('actual-'+stage+'.json')])
-        rec.seal(root,req,files,pose_max_abs_error=error)
+        # Alignment is in-process. Use the same upstream event verifier as bicycle.
+        from . import r44_mipseal as audit
+        audit.seal(scene,pin)
     rec.verify(root,req)
     print('MODEL5',scene,'M0',rec.sha(root/'verified.json'),(model/PLY).stat().st_size,flush=True)
 if __name__=='__main__':
