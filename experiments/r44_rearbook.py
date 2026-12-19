@@ -17,8 +17,18 @@ def inspect(X,stable,src,tag,pool,budget,name,close,req):
     assert a['pool_sha']==rec.sha(p/'verified.json')
     assert a['limit']==8 and a['clearance_mm']==5
     assert q['parent_unchanged']==X.fingerprint and src['field']==X.fingerprint
-    for filename,digest in a['code'].items():
-        assert digest==req['code'][filename],filename
+    if name in B.aperture.LAWS:
+        for filename,digest in a['code'].items():
+            assert digest==req['code'][filename],filename
+    else:
+        # Previously sealed legacy training releases. Verify the exact original scripts.
+        assert a['commit']=='badc070a16583d8bd62413e991049a8a65b2c2a1'
+        rev=rec.base(44)/'src'/'badc070a1'
+        assert rec.checked(rev/'source-commit.txt').read_text().strip()==a['commit']
+        for filename,digest in a['code'].items():
+            rec.match(rev/'experiments'/filename,digest)
+            if filename not in ('r44_backlayer.py','r44_rear.py'):
+                assert digest==req['code'][filename],filename
     raw=rk.arr(d/'layer.npz');proof=rk.arr(d/'proposal.npz');c=rk.arr(d/'contribution.npz')
     assert L.digest(raw)==q['identity']
     state=B.restore(raw,'cpu');i=raw['ix'];row=raw['row']
@@ -42,7 +52,8 @@ def inspect(X,stable,src,tag,pool,budget,name,close,req):
            'all_alpha','all_rgb','rgb','alpha')},release=x['release'],role=x['role'],passed=x['passed']=='True') for x in checks],
        [dict(**{k:float(x[k]) for k in ('med_rays','new','lost','raised_new','raised_old','peak_sum','credit')},
              release=x['release'],view=x['view']) for x in virtual],c)
-    for old,new in zip(q['summary'],summary,strict=True):
+    assert len(q['summary'])==len(summary)
+    for old,new in zip(q['summary'],summary):
         assert set(old)==set(new)
         for key,v in old.items():
             if isinstance(v,float):assert abs(new[key]-v)<1.e-8,(key,v,new[key])
