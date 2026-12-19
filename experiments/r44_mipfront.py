@@ -10,7 +10,7 @@ from unittest.mock import patch
 import cv2,numpy as np,torch
 from . import r44_mipmatch as M,r44_mipdata as data,r43_record as rec
 from . import r41_triplet as k,r42_camera as cal,r32_probe as probe
-from .r32_front import base
+from .r32_front import base,baseline
 from .r32_probe import geometry32,uvgrid,coords,readwarp,axis,recover,solve,inside,sample,warp
 from .r32_transport import coeff32,resize32,tie32
 from .r32_motion import T,arr,STEPS32,precise
@@ -78,7 +78,8 @@ def apply(model,api,trip,side,box=False,query=None,native=False,anchor=None,sour
         return r
     def align(extrinsics,intrinsics,prediction,*args,**kwargs):
         ext=extrinsics.cpu().numpy();q=prediction.extrinsics.copy()
-        factor=api.align_poses_umeyama(
+        # The R32/R41 two-camera path has rank one. Only its baseline fixes scale.
+        factor=baseline(q[:2])/baseline(ext[:2]) if b==2 else api.align_poses_umeyama(
             q[:b],ext[:b],ransac=False,return_aligned=True,random_state=42)[2]
         assert np.isfinite(factor) and factor>1.e-6
         marks.update(raw=q,scale=float(factor))
