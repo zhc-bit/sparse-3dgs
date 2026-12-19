@@ -119,6 +119,46 @@ def driver_identity():
     index=next(iter(a))
     assert 252<=b[index]-a[index]<=268 and abs(a[index]-c[index])<=2,(a,b,c)
     (LOG/'driver-check.txt').write_text(' '.join(map(str,[os.getpid(),index,a[index],b[index],c[index]]))+'\n')
+def preserve_first(folder,name,obj):
+    original=ORIGINAL_STAMP(folder,name,obj)
+    if name!='verified' or not LOG.name.endswith('-c1') or folder.name!='cold':return original
+    q=obj['request'];o=obj['result'];n=q['scan'];arm=q['arm']
+    assert q['repeat']==0 and folder==LOG/'cold' and LOG.name.endswith(f'-{n}-{arm}-c1')
+    assert time.monotonic()>=obj['mono_start']+obj['elapsed']-1.e-5
+    b,=folder.glob('replicate-*')
+    assert b==b.resolve() and b.parent==folder and b.is_dir()
+    out=folder/'products';out.mkdir();items={}
+    def link(src,target,digest):
+        assert src==src.resolve(strict=True) and b in src.parents and src.is_file()
+        assert out==out.resolve(strict=True) and Path(target).name==target and target not in items
+        assert io.sha(src)==digest and len(digest)==64 and not (out/target).exists()
+        os.link(src,out/target)
+        t=out/target;assert os.path.samefile(src,t) and t.stat().st_size>0
+        items[target]=dict(sha=digest,size=t.stat().st_size)
+    if arm in ('K','Native'):
+        d=(b if arm=='K' else b/'Native')/f'scan{n}'/'K'
+        a=io.read(d/'complete.json')
+        link(d/'complete.json','complete.json',o['base_complete'])
+        assert a['files']['field.npz']==o['model'] and a['files']['surface.ply']==o['mesh']
+        for label in ('field.npz','median.npz','surface.ply','Atlas/state.npz','solver.csv','color.csv'):
+            link(d/label,Path(label).name,a['files'][label])
+        ex=o['extension'];p=d.parent/'extension/44A-rear/time1/25401/CapLive'
+        link(p/'verified.json','overlay.json',ex['request'])
+        ref=io.read(p/'verified.json');assert ref['identity']==ex['identity']
+        link(p/'layer.npz','layer.npz',ref['files']['layer.npz'])
+        link(d/'volume.npz','volume.npz',ex['volume']['sha'])
+    else:
+        for mode,place,label,k0 in [('refine','model','model.ply','model'),('mesh','official','official.ply','native_mesh')]:
+            prior=io.read(folder/(mode+'-artifacts.json'))['artifacts']
+            path,h=next(iter(prior.items()));assert h==o[k0] and len(prior)==1
+            link(b/place/path,label,h)
+        link(b/'common.ply','common.ply',o['mesh'])
+        if (b/'model/cfg_args').is_file():link(b/'model/cfg_args','cfg_args',io.sha(b/'model/cfg_args'))
+    ORIGINAL_STAMP(folder,'retained',dict(measurement=io.sha(folder/'verified.json'),products=items,
+        bytes=sum(r['size'] for r in items.values()),end=obj['mono_start']+obj['elapsed'],post=time.monotonic()))
+    print('PRODUCT46',n,arm,len(items),sum(r['size'] for r in items.values()),flush=True)
+    return original
+ORIGINAL_STAMP=C.stamp
 def execute(a):
     global LOG
     LOG=LAB/a.tag
@@ -128,6 +168,7 @@ def execute(a):
     (LOG/'worker-pid.txt').write_text(str(os.getpid()))
     with ExitStack() as stack:
         stack.enter_context(record_processes())
+        stack.enter_context(patch.object(C,'stamp',preserve_first))
         for mod in (C,P,cal,native,serve,prior):
             stack.enter_context(patch.object(mod,'DEV',SIX))
         C.ktime_original=C.ktime;C.mtime_original=C.mtime

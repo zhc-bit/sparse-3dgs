@@ -108,6 +108,16 @@ def run(a,n,arm,repeat):
             assert r['result']['points']==1016064 and r['result']['extension']['volume']['source_same']
             assert 1016064<=r['result']['extension']['count']<=1041465
         assert r['result']['model_bytes']>0 and not list(f.parent.glob('replicate-*'))
+        if repeat==1:
+            saved=f.parent/'retained.json';proof=read(saved)
+            assert proof['measurement']==sha(f) and proof['post']>=proof['end']-1.e-5
+            assert proof['end']==r['mono_start']+r['elapsed']
+            receipts[str(saved.relative_to(target))]=sha(saved)
+            for name,item in proof['products'].items():
+                g=f.parent/'products'/name;assert Path(name).name==name and g==g.resolve()
+                assert sha(g)==item['sha'] and g.stat().st_size==item['size']
+                receipts[str(g.relative_to(target))]=item['sha']
+        else:assert not (f.parent/'retained.json').exists()
         t=r['mono_start'];ts=t+r['elapsed']
         sub=[x for x in samples if t<=x[0]<=ts]
         assert sub and r['result']['points']>0
