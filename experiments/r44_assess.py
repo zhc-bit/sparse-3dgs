@@ -130,7 +130,7 @@ def score(n,book,keys):
         for key in signals:
             d=dest[key]/f'v{v:02d}'
             info=new_view(n,key,v,k,e,images[key],ref,im,y,areas,flavors,band,old,d,signals[key],
-                methods[key]['net']==0,ids[key],valid,zone)
+                methods[key].get('depth_static',methods[key]['net']==0),ids[key],valid,zone)
             history[key].append(info)
         if j%5==4:print('EVALUATE44',n,tag,len(signals),j+1,round(time.monotonic()-t,1),torch.cuda.max_memory_allocated(),flush=True)
     for key in signals:

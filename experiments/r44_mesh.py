@@ -37,7 +37,7 @@ def export(b,n,cols):
         rec.put(d/'request.json',req)
         z=sub.recover(b,n,key,s)
         new=median(R.gpu(z));diff=int(np.sum(new!=Z))
-        if not cands[key]['net']:assert not diff
+        if cands[key].get('depth_static',not cands[key]['net']):assert not diff
         with rec.produce(d/'median.npz') as f:np.savez_compressed(f,K=K,E=E,z=new)
         with np.load(d/'median.npz',allow_pickle=False) as f:np.testing.assert_array_equal(new,f['z'])
         path=d/'surface.ply'

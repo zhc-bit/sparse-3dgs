@@ -99,6 +99,9 @@ def base(b,n):
     return s
 
 def recover(b,n,k,s):
+    if b['request'].get('constant_count',False):
+        from . import r44_samesize as fixed
+        return fixed.recover(b,n,k,s)
     r=b['request'];sc=b['scenes'][str(n)];spec=sc['candidates'][k]
     assert s.fingerprint==sc['base']
     d=trial.root(n,r['edit'],r['cap'],k)
