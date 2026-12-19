@@ -17,7 +17,12 @@ def inspect(X,stable,src,tag,pool,budget,name,close,req):
     assert a['pool_sha']==rec.sha(p/'verified.json')
     assert a['limit']==8 and a['clearance_mm']==5
     assert q['parent_unchanged']==X.fingerprint and src['field']==X.fingerprint
-    if name in B.aperture.LAWS:
+    if name in B.aperture.LAWS or a['commit']=='1be3db543024db596827c8b6650010252760ed7e':
+        # Batch B replays the same 36F4/37 ranking under the current train-only code.
+        # Match every file against the inventory builder before opening the geometry.
+        if name not in B.aperture.LAWS:
+            assert a['name'] in ('Pivot','Plane') and a['order']=='Pivot'
+            assert a['budget'] in (10160,50803) and a['code']==B.meta(job.__file__)['code']
         for filename,digest in a['code'].items():
             assert digest==req['code'][filename],filename
     else:
