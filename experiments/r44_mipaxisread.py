@@ -27,20 +27,25 @@ def acquire(tag,lock):
         assert sh.geo_digest(b)==geo and sh.inspect(b)==(N*448*672,3)
         obj=sh.tensors(b)
         if bank:
-            for field in (*sh.GEOMETRY,'origin'):assert torch.equal(obj[field],bank['SH3'][field]),(name,field)
+            for field in sh.GEOMETRY:assert torch.equal(obj[field],bank['SH3'][field]),(name,field)
+        if name!='SH3' and 'Axis3' in bank:
+            assert torch.equal(obj['origin'],bank['Axis3']['origin']),(name,'centering')
+        if name=='Axis3':
+            diff=(obj['origin']-bank['SH3']['origin']).abs()
+            print('AXIS_CENTER',N,int((diff>0).sum()),float(diff.max()),float(diff.mean()),flush=True)
         bank[name]=obj
     return bank,parent['source']['unit']
 def summarize(rows):
     score={(x['method'],int(x['idx'])):float(x['psnr']) for x in rows}
-    assert len(score)==len(rows)==50
+    assert len(score)==len(rows)==60
     result=[]
-    for target in ('SH3','Axis3','AxisEq3'):
+    for target in ('Fixed','Axis3','AxisEq3'):
         for role in ('all','near','wide','omit147'):
             use=[int(x['idx']) for x in rows if x['method']==target and (role=='all' or role==x['part'] or
                  (role=='omit147' and int(x['idx'])!=147))]
             assert len(use)==dict(all=10,near=5,wide=5,omit147=9)[role]
-            for ref in ('SH3','SH1','M0','Axis3'):
-                if target==ref or (ref=='Axis3' and target=='SH3'):continue
+            for ref in ('Fixed','SH3','SH1','M0','Axis3'):
+                if target==ref or (ref=='Axis3' and target=='Fixed'):continue
                 y=[score[target,i] for i in use]
                 delta=[score[target,i]-score[ref,i] for i in use]
                 result.append(dict(n=N,method=target,reference=ref,group=role,count=len(use),
@@ -102,11 +107,11 @@ def read(a):
     rec.seal(dst,req,files,verified=len(check),seconds=time.monotonic()-start,peak=torch.cuda.max_memory_allocated())
     rec.verify(dst,req)
     for r in tab:
-        if r['reference']=='SH3' and r['group']=='all':
+        if r['reference']=='Fixed' and r['group']=='all':
             print('AXIS_GAIN',N,r['method'],r['psnr'],r['mean'],r['median'],r['wins'],flush=True)
     print('AXIS_SCORE',N,rec.sha(dst/'verified.json'),flush=True)
 if __name__=='__main__':
     p=argparse.ArgumentParser()
-    p.add_argument('--tag',default='axis1');p.add_argument('--name',default='axis1')
+    p.add_argument('--tag',default='axis2');p.add_argument('--name',default='axis2')
     p.add_argument('--lock',required=True)
     read(p.parse_args())

@@ -13,7 +13,7 @@ KEYS={"3":{"old":"f5c944ee8dbd97e0f6864e8b0d3640cc4368b3e0c4dd6c5655dddb12d892a0
 K=KEYS[str(N)]
 SC='bonsai'
 EPS=.10
-AXES=('Axis3','AxisEq3')
+AXES=('Axis3','AxisEq3','Fixed')
 def test43():
     p=rec.base()/'src/072dbbdec/experiments/r43_observable.py'
     rec.match(p,'5081955952f6cf316f7a5d1d5da5aa99fdc7ca1629fee44729a509a8b53d5be7')
@@ -201,16 +201,19 @@ def run(tag):
     rec.put(d/'support.json',diag);files.append(d/'support.json')
     for mode in AXES:
         folder=d/mode
-        fac=1. if mode==AXES[0] else diag['equal_scale']
+        fac=1. if mode!='AxisEq3' else diag['equal_scale']
         param=dict(req,mode=mode,scale=fac)
         if not (folder/'verified.json').exists():
-            P,B,e,df=operator(A,R,fac,diag['axis_dof' if mode==AXES[0] else 'fixed_dof'])
+            op=R
+            if mode=='Fixed':
+                op=torch.diag(linear.penalty(R,3,.035))[None].expand_as(R)
+            P,B,e,df=operator(A,op,fac,diag['axis_dof' if mode==AXES[0] else 'fixed_dof'])
             a,b,r=fit(S,c0,3,folder,geom,bar,P,B,e)
             assert r['geometry']==req['geometry'] and r['degree']==3
             rec.table(folder/'trace.csv',a);rec.table(folder/'source.csv',b)
             rec.seal(folder,param,[folder/k for k in ('trace.csv','source.csv',r['file'])],fit=r,
                      peak=torch.cuda.max_memory_allocated(),dof=df)
-            del P,B;gc.collect();torch.cuda.empty_cache()
+            del P,B,op;gc.collect();torch.cuda.empty_cache()
         rec.verify(folder,param);files.append(folder/'verified.json')
         print('AXIS_FIT',N,mode,rec.sha(files[-1]),flush=True)
     rec.seal(d,req,files,elapsed=time.monotonic()-t,peak=torch.cuda.max_memory_allocated())
@@ -219,7 +222,7 @@ def run(tag):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('action',choices=['check','fit'])
-    p.add_argument('--tag',default='axis1')
+    p.add_argument('--tag',default='axis2')
     a=p.parse_args()
     if a.action=='check':check()
     else:run(a.tag)
