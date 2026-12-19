@@ -29,6 +29,30 @@ def same(n,tag):
         with (d/'cost.csv').open() as f:signatures={r['grid']:r['signature'] for r in csv.DictReader(f) if r['arm']=='Null'}
         return rows,signatures
     assert data(tag)==data('virtual1')
+def stock_by_tag(n,books,native):
+    names=F.names(books);pins={};paths={};meta={};stats={}
+    for i,(folder,book) in enumerate(books):
+        tag='nativeD1' if i==0 else native;v=rk.arr(folder/'lookup.npz')
+        for a in book['request']['order']:
+            d=N.scorepath(tag,n,a);doc=rec.verify(d);r=doc['request']
+            assert r['scan']==n and r['tag']==tag and r['arm']==a and r['cameras']==list(N.COMMON)
+            assert r['candidate']==book['request']['sets'][a] and r['base']=='K'
+            pins[a]=rec.sha(d/'verified.json');paths[a]=d
+            meta[a]=(v[a+'_task'],v[a+'_action'])
+            stats[a]={x['arm']:x for x in book['summary']}[a]
+    pieces={k:[] for k in names}
+    for j in range(12,84):
+        f=F.load_view(books,j)
+        for k in names:
+            idx=f[k+'_i']-1016064
+            live=idx>=0
+            ix=idx[live];t,a=meta[k]
+            px=f[k+'_p'][live]
+            pieces[k].append(dict(x=F.points(f,px,f[k+'_z'][live]),task=t[ix],act=a[ix],
+                view=np.full(len(ix),j-12,'i2'),pixel=px))
+    clouds={k:{field:np.concatenate([p[field] for p in p0]) for field in p0[0]} for k,p0 in pieces.items()}
+    for k in names:assert len(clouds[k]['act'])==stats[k]['appended']
+    return paths,clouds,pins
 def run(n,bench,bank,native,arms,locks,scoring):
     gt,old,w=A.inputs(n)
     index=[('bankD1',F.PINS[str(n)][0]),(bank,locks[str(n)])]
@@ -38,9 +62,6 @@ def run(n,bench,bank,native,arms,locks,scoring):
     def books(i):
         assert i==n
         return b
-    def scorepath(t,i,k):
-        assert i==n and (t=='nativeD1' and k=='Null' or t=='nativeD2' and k in arms)
-        return native_path(t if t=='nativeD1' else native,i,k)
     scan='scan'+bench;match='match'+bench;area='physical'+bench;tag='virtual'+bench
     with patch.object(R,'meta',with_files),patch.object(F,'banks',books),patch.object(F,'names',lambda _:names),patch.object(F,'PINS',{str(n):[x[1] for x in index]}):
         if scoring=='grid':
@@ -54,7 +75,7 @@ def run(n,bench,bank,native,arms,locks,scoring):
         def same_input(i):
             assert i==n
             return gt,m,w
-        with patch.object(A,'inputs',same_input),patch.object(N,'scorepath',scorepath):
+        with patch.object(A,'inputs',same_input),patch.object(A,'stock',lambda i,bs:stock_by_tag(i,bs,native)):
             A.audit(n,match)
         p=A.place(n,match);rec.verify(p);ref=rec.sha(p/'verified.json')
         def verified(i):
