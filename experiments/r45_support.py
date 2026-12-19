@@ -10,7 +10,11 @@ def pull(n):
     p=Epi.folder(n,'stereo1');rec.match(p/'verified.json',rec.verify(d)['request']['book'][str(n)])
     q=rec.verify(p);ep=rk.arr(p/'stereo.npz');assert L.digest(ep)==q['identity']
     assert q['request']['scan']==n and list(SOURCES)==[22,25,28]
-    k,e=R.src.camera(n,SOURCES)
+    k,e,images,source=Epi.pull(n)
+    assert source==q['request']['source'] and all(im.shape[:2]==(1164,1552) for im in images)
+    sensor,outer=R.src.camera(n,SOURCES)
+    np.testing.assert_allclose(e,outer,rtol=0.,atol=3.e-6)
+    assert not np.array_equal(sensor,k)
     sides=[]
     for key,a,b,which in [(28,0,1,'B'),(22,1,2,'A')]:
         get=lambda v:ep[f'r{key}_'+v]
