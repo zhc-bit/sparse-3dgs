@@ -32,7 +32,7 @@ def live(parent,v,z,key):
     cam,g=R.forward(parent,v)
     u=B.weights(z,v,B.modes(key))['Local']
     return B.render(v,cam,B.combine(g,z,u))
-def dst(arm,t,n,sub='views'):
+def dst(arm,t,n,sub='views2'):
     assert n in SIX and arm in PARENTS and t.isalnum() and sub.isalnum()
     return rec.checked(rec.base(46)/'results'/('46A-'+sub)/arm/t/f'scan{n}')
 def once(n,arm,key,d,req,v,ka,e,im,y,sets,labels,ref,base,z,ids):
@@ -54,7 +54,9 @@ def once(n,arm,key,d,req,v,ka,e,im,y,sets,labels,ref,base,z,ids):
     test=effect.reduce(items);m,=[r for r in metrics if r['part']=='fg']
     assert test['n']==m['n']
     for k in ('L5','L200','H5','H20'):
-        assert abs(m[k]-test[k])<1e-6,(n,key,v,k,m[k],test[k])
+        metric=m[k]/m['n'] if k in ('H5','H20') else m[k]
+        assert abs(metric-test[k])<1e-6,(n,key,v,k,m[k],test[k])
+        if k in ('H5','H20'):assert m[k]==sum(q[k] for q in items)
     rows=[dict(scan=n,arm=arm,key=key,camera=v,zone=label,**q) for label,q in zip(V.ZONES,items)]
     files=V.archive(d,o,pic)
     if v in FIG:
