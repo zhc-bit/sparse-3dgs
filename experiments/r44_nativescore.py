@@ -5,7 +5,8 @@ from . import r44_nativecover as M,r44_nativeread as N,r44_confscore as V,r44_co
 from .r44_nativecover import X,A,F,rec,R,B,L,rk,sh,torch,np,DEV,gc,Path,argparse,cKDTree
 from statistics import mean
 COVER='both1'
-SUP='0feae482abf56f34d1c60353d6ea43e7299e92c7d3876ddab99f8897a5dd6ba9'
+SUP='845e2f7c316c2c76f8ccc580f87f993350051be0aedbe5a4c949447af976bc99'
+REPORT='0feae482abf56f34d1c60353d6ea43e7299e92c7d3876ddab99f8897a5dd6ba9'
 def root(t):
     assert t.isalnum()
     return rec.checked(rec.base(44)/'results/44F-realScore'/t)
@@ -29,6 +30,8 @@ def load_cover(n,pin):
     assert L.digest(s)==a['digest'] and a['request']['scan']==n
     return s,X.rows(p/'views.csv')
 def references(n):
+    previous=G.root('proof1')/'audit/all/verified.json'
+    assert rec.read(previous,REPORT)['request']['seal']==SUP
     g=V.lock('proof1',SUP);p=G.root('proof1')/'freeze'/f'scan{n}'
     rec.match(p/'verified.json',g['pins'][str(n)]);rec.verify(p)
     return {int(x['camera']):x for x in X.rows(p/'sealed.csv')}
