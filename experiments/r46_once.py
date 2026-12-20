@@ -13,25 +13,11 @@ GPU=os.environ['CUDA_VISIBLE_DEVICES']
 assert BASE.parent.parent==HERE.parents[3] and __debug__
 OLD=C.ktime
 STAMP=C.stamp
-def report():
-    v=subprocess.check_output(['nvidia-smi','-i',GPU,'--query-compute-apps=pid,used_memory','--format=csv,noheader,nounits'],text=True)
-    a=[tuple(map(int,row.split(','))) for row in v.splitlines() if row];assert len(a)==1,a
-    return a[0]
 def verify():
-    gc.collect();torch.cuda.empty_cache();torch.cuda.synchronize()
-    time.sleep(.15);i,m=report()
-    block=torch.empty(325*1048576,device='cuda',dtype=torch.uint8).fill_(11);torch.cuda.synchronize()
-    for j in range(24):
-        k,r=report()
-        if 320<=r-m<=336:break
-        time.sleep(.05)
-    del block;torch.cuda.empty_cache();torch.cuda.synchronize()
-    for j in range(24):
-        l,s=report()
-        if abs(s-m)<=2:break
-        time.sleep(.05)
-    assert i==k==l and 320<=r-m<=336 and abs(s-m)<=2,(i,m,k,r,l,s)
-    return dict(driver=i,process=os.getpid(),prefree=m,challenge=r,post=s)
+    from . import r46_checkmem as guard
+    a=guard.challenge(325)
+    assert guard.verify(a,325)
+    return a
 def measured(a,m,d,b,start,ev):
     def mark(label):C.mark(start,ev,d,label)
     def hook(group,method,label):

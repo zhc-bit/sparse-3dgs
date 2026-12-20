@@ -25,7 +25,7 @@ def pids():
     return [int(x.strip()) for x in query('compute-apps','pid').splitlines() if x.strip()]
 def code():
     return {k:sha(Path(__file__).with_name(k+'.py')) for k in
-         ('r46_oncewatch','r46_once','r46_singlesh','r42_clock','r41_triplet','r42_native','r43_fitter','r43_points')}
+         ('r46_oncewatch','r46_checkmem','r46_once','r46_singlesh','r42_clock','r41_triplet','r42_native','r43_fitter','r43_points')}
 def folder(t,n,i):return BASE/f'{t}-{n}-c{i}'
 def recheck(d,req=None):
     assert d==d.resolve() and d.parent==BASE
@@ -89,6 +89,8 @@ def run(t,n,i):
         print((d/'pipeline.log').read_text(errors='replace')[-1280:],flush=True)
         raise RuntimeError((d.name,proc.returncode))
     a=read(d/'identity.json')
+    from . import r46_checkmem as guard
+    assert guard.verify(a,325) and a['gpu']==GPU
     assert errors==0 and a['process']==proc.pid and seen=={a['driver']} and len(samples)>8
     assert 320<=a['challenge']-a['prefree']<=336 and abs(a['post']-a['prefree'])<=2
     assert all(len(s[-1])<=1 for s in samples)
