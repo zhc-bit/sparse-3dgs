@@ -25,7 +25,7 @@ def parent(t,n):
     return SimpleNamespace(X=X,n=n,dev=dev)
 def empty(a):
     # Empty secondary layer delegates all front depths and opacity to native K.
-    return dict(row=a['row'][:0],proxy=a['proxy'][:,:0],base=a['base'][:0],scan=a['scan'],f=a['f'])
+    return dict(layer=tuple(x[:0] for x in a['layer']),row=a['row'][:0],proxy=a['proxy'][:,:0],base=a['base'][:0],scan=a['scan'],f=a['f'])
 def ledger():
     path=W.root('multiProof2')
     rec.match(path/'verified.json',POOL);p=rec.verify(path)['request']
