@@ -21,7 +21,8 @@ def regions(n,i,k,f,m,z,black,r,e,b,im,y,fg):
     keys=['raw','black','black_lit','fg','fgblack','fgblack_lit','valid','checkedblack','checkedblack_lit']
     w=torch.arange(16,device=black.device)
     basis=torch.stack([w>=0,(w&1)>0,(w&3)==3,(w&4)>0,(w&5)==5,(w&7)==7,
-                       (w&8)>0,(w&9)==9,(w&11)==11]).int()
+                       (w&8)>0,(w&9)==9,(w&11)==11],1).int()
+    assert tuple(basis.shape)==(16,len(keys))
     rows=[]
     for group,mask in sets.items():
         bins=torch.bincount(code[mask],minlength=16)
