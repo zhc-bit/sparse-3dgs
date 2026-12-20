@@ -63,8 +63,16 @@ def audit(S):
     return report,timestamp()-st
 def setup(n,card):
     a,tag,D=F.models(n,"pack1",PINS[card],card,"J")
-    with patch.object(C.light,"prepare_light",lambda v,m,rule:(v,m)):
-        _,obj,c0,(banks,m),w,pin,full=F.training(n,tag,a,D)
+    call=C.light.prepare_light;seen=[]
+    def capture(v,m,rule):
+        assert rule=="both"
+        seen.append((v,m))
+        return call(v,m,rule)
+    with patch.object(C.light,"prepare_light",capture):
+        _,obj,c0,verify,w,pin,full=F.training(n,tag,a,D)
+    (banks,m),=seen
+    assert len(verify[0])==6
+    del verify
     assert len(c0)==1016064 and c0.is_contiguous() and a["geometry"]==sh.geo_digest(obj)
     return a,banks,m,c0,pin,{name:obj[name] for name in sh.GEOMETRY}
 def once(lib,kind,i,geo,c0,m,views,d,n):
