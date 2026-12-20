@@ -3,7 +3,7 @@ from . import r46_oncewatch as W,r46_singlesh as D,r46_default as K
 from .r46_singlesh import rec,sh,Path,np
 import statistics as st,csv,argparse
 SIX=W.SIX
-RUN='5466484b5e095ba2afcd0232c804c3c4b22becfb'
+RUN='b1c04c61ef3637459a847ce94d6ddecba73475ff'
 MESH={'Native':('Native','surface.ply')}
 def root(tag,stage):
     assert tag.isalnum() and stage in ('geo','lock','read','time','report','refit')
