@@ -71,6 +71,11 @@ __global__ void compute(int size,const int *row,const Pair *src,const float3 *co
     int p=blockIdx.x*blockDim.x+threadIdx.x;
     if(p>=size)return;
     int start=row[p],end=row[p+1];
+    if(MODE==4){
+        double total=0.;
+        for(int k=start;k<end;k++)total+=(double)src[k].weight;
+        grad[p]=total;return;
+    }
     float3 c={0.f,0.f,0.f};
     if(MODE<=1){
         for(int k=start;k<end;k++){
@@ -102,6 +107,7 @@ extern "C" int apply_rows(int mode,int size,const int *rows,const Pair* src,cons
         case 1:compute<1><<<b,256,0,stream>>>(size,rows,src,col,rhs,result,grad);break;
         case 2:compute<2><<<b,256,0,stream>>>(size,rows,src,col,rhs,result,grad);break;
         case 3:compute<3><<<b,256,0,stream>>>(size,rows,src,col,rhs,result,grad);break;
+        case 4:compute<4><<<b,256,0,stream>>>(size,rows,src,col,rhs,result,grad);break;
         default:return 91;
     }
     return cudaGetLastError();
@@ -191,6 +197,12 @@ class Rows:
         assert call(1,dst)==self.drift
         self.ptr=ptr;self.pairs=dst
         self.original=native["rgb"].contiguous();self.alpha=native["alpha"].contiguous()
+    def sum64(self):
+        h,w=self.hw
+        sums=torch.empty((h,w),device="cuda",dtype=torch.float64)
+        status=self.lib.apply_rows(4,h*w,cp(self.ptr),cp(self.pairs),None,None,None,cp(sums),torch.cuda.current_stream().cuda_stream)
+        assert status==0
+        return sums
     def apply(self,mode,x=None,rhs=None):
         assert mode in range(4)
         h,w=self.hw

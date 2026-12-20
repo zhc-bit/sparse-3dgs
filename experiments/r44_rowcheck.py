@@ -19,7 +19,14 @@ def vet(lib,m,idx,audit=True):
     trial=z.apply(0,color)
     error=float((trial-z.original).abs().max())
     a=z.apply(0,torch.ones_like(color))[:,:,0]
-    diff=float((a-z.alpha).abs().max())
+    native=S0.render(m["cam"],*S0.set_rgb(m["op"],torch.ones_like(color)))["rgb"][:,:,0]
+    white=float((a-native).abs().max())
+    origerr=float((native-z.alpha).abs().max());rawerr=float((a-z.alpha).abs().max())
+    diff=float((z.sum64()-z.alpha.double()).abs().max())
+    if max(origerr,rawerr)>1.e-6:print("ROW_WHITE",idx,origerr,rawerr,white,diff,flush=True)
+    error=max(error,white)
+    assert white<1.e-6
+    del native
     w=z.apply(3)
     alpha=z.alpha.double().sum()
     mass=float(abs(w[:,0].sum()-alpha)/alpha)
@@ -40,7 +47,7 @@ def vet(lib,m,idx,audit=True):
             assert mix<1.e-6,("fused",mix)
         checks.append(dot)
     case=dict(idx=idx,n=n,nnz=z.nnz,bytes=z.bytes,alpha=digest(z.alpha),drift=z.drift,channel=error,
-       alphaerr=diff,mass=mass,adjoint=max(checks),prep=prep,validate=timestamp()-r-prep)
+       alphaerr=diff,white=white,original=origerr,cached=rawerr,mass=mass,adjoint=max(checks),prep=prep,validate=timestamp()-r-prep)
     print("OP_ROW",idx,z.nnz,int(z.bytes/1.e6),round(prep,3),error,diff,mass,max(checks),flush=True)
     assert max([z.drift,error,diff,mass]+checks)<1.e-6 and torch.isfinite(w).all() and w.min()>=0.
     assert torch.allclose(w,w[:,:1],atol=1.e-12,rtol=1.e-10)
@@ -75,7 +82,7 @@ def test(sc,t,lib):
             f=d/(title+".csv");rec.table(f,rows);files.append(f)
         tmp=dict(model=k,count=len(c0),nnz=sum(z["nnz"] for z in log),bytes=sum(z["bytes"] for z in log),
             init=sum(z["prep"] for z in log),check=sum(z["validate"] for z in log),peak=torch.cuda.max_memory_allocated(),
-            **{key:max(z[key] for z in log) for key in ("drift","channel","alphaerr","mass","adjoint")})
+            **{key:max(z[key] for z in log) for key in ("drift","channel","alphaerr","mass","adjoint","white","original","cached")})
         report.append(tmp);print("OP_TOTAL",sc,N,k,tmp["bytes"],round(tmp["init"],3),tmp["peak"],flush=True)
         del S,cams,c0;gc.collect();torch.cuda.empty_cache()
     for key in ("meta","mu","train","pin"):assert info[0][key]==info[1][key]
