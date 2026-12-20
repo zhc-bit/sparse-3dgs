@@ -13,7 +13,7 @@ def run(n,model,test):
         assert not d.exists();rec.put(d/"request.json",req)
     items=[];files=[d/"request.json"];draws=set()
     for r in rows:
-        i=r["index"];c=S.condition(p,r,model[0])
+        i=r["index"];c=S.condition(p,dict(r,index=str(i)),model[0])
         if test:
             print("LOCAL_INPUT",n,i,r["arm"],r["frame"],int(c[:,0].sum()),sha(c.cpu().numpy())[:12],flush=True)
             continue
