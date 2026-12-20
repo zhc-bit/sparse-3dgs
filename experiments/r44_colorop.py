@@ -67,8 +67,9 @@ def load(sc,kind):
     views=[];mass=x.new_zeros(len(x));moment=torch.zeros_like(x);trace=[];ad=0.
     local=E if kind=="M0" else e
     for j,(i,K,img) in enumerate(bank):
-        height,width=img.shape[:2];target=S0.T(img)/255.
+        K=np.asarray(K,dtype="f8");height,width=img.shape[:2];target=S0.T(img)/255.
         if j>=N:assert height==448 and width==672
+        print("COLOR_VIEW",sc,kind,j,height,width,flush=True)
         if kind=="M0":
             op,cam,alpha,diff=call(model,K,E[i],height,width,zero)
         else:
@@ -116,4 +117,4 @@ def proof(sc,tag):
     print("HEAD_LOCK",sc,N,rec.sha(p/"verified.json"),flush=True)
 if __name__=="__main__":
     assert __debug__;T.setup()
-    for scene in SCENES:proof(scene,"head1")
+    for scene in SCENES:proof(scene,"head2")
