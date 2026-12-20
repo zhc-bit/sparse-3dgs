@@ -6,7 +6,7 @@ from .r44_mipaxis import SC,N,sh,K,rec,torch,np,math,time,Q,Path,argparse
 from . import r43_linear as la
 from unittest.mock import patch
 from contextlib import ExitStack
-def now():torch.cuda.synchronize();return time.monotonic()
+def timestamp():torch.cuda.synchronize();return time.monotonic()
 def mapping(S):
     v,h,_,adj=S
     assert len(v)==2*N and adj<1.e-6
@@ -138,11 +138,11 @@ def metric(views,op,c0,c,f,b,v,t):
         full=sum(r['psnr'] for r in rows[:N])/N,std=sum(r['psnr'] for r in rows[N:])/N),rows
 @torch.no_grad()
 def solve(S,c0,op):
-    st=now();views,h,bar,adj=S;d,v=mapping(S)
+    st=timestamp();views,h,bar,adj=S;d,v=mapping(S)
     arrays,inv=prepare(d,v)
     denom=(h+LAMBDA)[:,None]
     c=c0.clone();y=c.clone();oldf=c0.new_zeros(len(c0),N,3);extrap=oldf
-    b=None;prep=now()-st;seconds=0.;check=0.;hist=[];sources=[];tick=now()
+    b=None;prep=timestamp()-st;seconds=0.;check=0.;hist=[];sources=[];tick=timestamp()
     for t in range(STEP+1):
         if t:
             g=LAMBDA*(y-c0);r=torch.zeros_like(extrap)
@@ -155,15 +155,15 @@ def solve(S,c0,op):
             f,b=la.advance(arrays,extrap,r)
             extrap=f+mu*(f-oldf);oldf=f
         if t not in S0.STEPS and t!=STEP:continue
-        now=now();seconds+=now-tick
+        now=timestamp();seconds+=now-tick
         row,imgs=metric(views,op,c0,c,oldf,b,v,t)
-        check+=now()-now
+        check+=timestamp()-now
         row.update(prep=prep,iterate=seconds,probe=check,adj=adj,inv=inv)
-        hist.append(row);sources+=imgs;tick=now()
+        hist.append(row);sources+=imgs;tick=timestamp()
         print("MIP_KERN_STEP",N,t,row["obj"],round(row["iterate"],4),flush=True)
     del arrays,extrap,r,g,dx,y
     result,diag=pack(d,v,b,c,oldf)
-    end=now()
+    end=timestamp()
     diag.update(prep=prep,iterate=seconds,probe=check,pack=end-tick,total=end-st,
          step=STEP,angle=3,support=int((v>0).sum()),tiny=int(((h>0)&(h<1.e-12)).sum()))
     return result,hist,sources,diag
@@ -174,7 +174,7 @@ def preset(t):
                code={Path(x).name:rec.sha(Path(x)) for x in (__file__,S0.__file__,Q.__file__,Z.__file__,la.__file__,A.__file__,C.__file__)})
 @torch.no_grad()
 def run(t):
-    setup();d=A.location(t);st=now()
+    setup();d=A.location(t);st=timestamp()
     m,w,views,geom,c0,h,meta=S0.load(SC,K['pin'],'front1' if N==5 else 'front2','geo1')
     assert len(c0)==N*448*672 and set(geom)==set(sh.GEOMETRY)
     g=sh.geo_digest(geom)
@@ -191,13 +191,13 @@ def run(t):
         src=Z.directions(geom['xyz'],cams)
         assert all(torch.equal(i['d'],src[:,j%N]) for j,i in enumerate(S[0]))
         del src
-        before=now();torch.cuda.reset_peak_memory_stats()
+        before=timestamp();torch.cuda.reset_peak_memory_stats()
         base=torch.cuda.memory_allocated()
         P,H,Y,diag=solve(S,c0,op)
         assert [x['step'] for x in H]==list(S0.STEPS) and len(Y)==2*N*len(H)
         assert diag['angle']==3 and diag['step']==24
         with rec.produce(d/'angles.bin') as f:s=store(f,P,cams,g)
-        end=now();inc=torch.cuda.max_memory_allocated()-base
+        end=timestamp();inc=torch.cuda.max_memory_allocated()-base
         assert s['literal']==0 and s['size']==(d/'angles.bin').stat().st_size
         with rec.produce(d/'geometry.npz') as f:np.savez(f,**{k:sh.numpy(geom[k]) for k in sh.GEOMETRY})
         rec.table(d/'trace.csv',H);rec.table(d/'source.csv',Y)
