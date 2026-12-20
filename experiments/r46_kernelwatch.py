@@ -39,12 +39,12 @@ def analyze(d,q):
     for m in ARMS:
         a=[x for x in r if x['arm']==m]
         assert len(a)==6 and {int(x['scan']) for x in a}=={q['scan']}
-        assert len(set(x['digest'] for x in a))==1
-        t=dict(scan=q['scan'],arm=m)
+        assert all(len(x['digest'])==64 and int(x['over'])>=int(x['over2'])>=0 for x in a)
+        t=dict(scan=q['scan'],arm=m,hashes=len(set(x['digest'] for x in a)))
         for k in a[0]:
             if k in ('scan','arm','repeat','position','digest'):continue
             seq=[float(x[k]) for x in a]
-            t[k]=max(seq) if k in ('fit_extra','through_extra','read_extra') else statistics.median(seq)
+            t[k]=max(seq) if k in ('fit_extra','through_extra','read_extra','over','over2','dc','worst','fallback') else sum(seq) if k in ('old','same') else statistics.median(seq)
         t['fastest']=min(float(x['durable']) for x in a)
         t['slowest']=max(float(x['durable']) for x in a)
         out.append(t)

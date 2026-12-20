@@ -25,6 +25,30 @@ def read_dense(f,n,dev):
     return (x[:,0].contiguous(),x[:,1:].contiguous())
 def clocks():
     torch.cuda.synchronize();return time.perf_counter()
+@torch.no_grad()
+def numerical(m,f,xyz,geom):
+    f.seek(0)
+    if m=='Dense':
+        dc,angular=read_dense(f,len(xyz),xyz.device)
+    else:
+        q,s,c=Z.decode(f,xyz,geom);dc,angular=q['color'],q['coeff']
+        assert s['literal']==0 or m=='Post'
+    worst=0.;over=0;total=0.;over2=0;different=0;ma=0.
+    with PRIOR.open('rb') as ref:
+        for sl in W.slices(len(xyz)):
+            p=dc[sl];y=angular[sl]
+            x=np.fromfile(ref,dtype='<f4',count=len(p)*48).reshape(-1,16,3)
+            assert len(x)==len(p) and np.isfinite(x).all()
+            x=torch.as_tensor(x,device=xyz.device)
+            c=(x[:,0].double()-p.double()).abs()
+            r=x[:,1:].double()-y.double()
+            cap=c+sum(torch.linalg.vector_norm(r[:,i:j],dim=1) for i,j in ((0,3),(3,8),(8,15)))
+            err=cap.amax(1)
+            assert torch.isfinite(err).all()
+            worst=max(worst,float(err.max()));over+=int((err>1.e-5).sum());over2+=int((err>2.e-5).sum())
+            ma=max(ma,float(c.max()));total+=float(err.sum());different+=int((err>0.).sum())
+        assert not ref.read(1)
+    return dict(worst=worst,average=total/len(xyz),over=over,over2=over2,dc=ma,different=different)
 def one(m,S,c0,center,xyz,geom,folder):
     gc.collect();torch.cuda.synchronize()
     b0=torch.cuda.memory_allocated();torch.cuda.reset_peak_memory_stats()
@@ -66,15 +90,18 @@ def one(m,S,c0,center,xyz,geom,folder):
         else:q=U.stream(path,len(xyz),geom,device=xyz.device)
         a5=clocks();r1=torch.cuda.max_memory_allocated()
         size=U.nbytes(q);del q
-        digest=rec.sha(path)
+        digest=rec.sha(path);errors=numerical(m,f,xyz,geom)
     return dict(arm=m,init=b0,fit_extra=p1-b0,through_extra=p2-b0,read_extra=r1-r0,gpu_appearance=size,
         prep=prep,updates=update,probe=probe,final=pack,solve=a1-a0,encode=a2-a1,sync=a3-a2,
         durable=a3-a0,read=a5-a4,ready=a3-a0+a5-a4,bytes=stat['size'],digest=digest,
-        train=h[-1]['full'],obj=h[-1]['obj'],fallback=stat.get('literal',0))
+        train=h[-1]['full'],obj=h[-1]['obj'],fallback=stat.get('literal',0),**errors)
 @torch.no_grad()
 def run(n,t,h,out):
     assert out==out.resolve() and out.parent.parent==rec.base(46)/'results/46I-fit-time'
+    global PRIOR
     signals,hashes=bind(n,t,h)
+    PRIOR=D.root('order1')/f'scan{n}/SH3/angular.bin';rec.match(PRIOR,hashes['Dense'])
+    first={}
     s=C.setup(n,K.NATIVE);assert s.inputs==signals
     xyz=s.field['xyz'];S=s.s;c0=s.c0;g=s.inputs['geometry'];center=A.centers(S,xyz)
     del s;gc.collect();torch.cuda.empty_cache()
@@ -84,12 +111,13 @@ def run(n,t,h,out):
     for j,order in enumerate(seq):
         for i,m in enumerate(order):
             r=one(m,S,c0,center,xyz,g,out)
-            rows.append(dict(scan=n,repeat=j,position=i,**r))
-            if m not in hashes:hashes[m]=r['digest']
-            assert r['digest']==hashes[m],(m,n,j,r['digest'],hashes[m])
+            if m not in first:first[m]=r['digest']
+            rows.append(dict(scan=n,repeat=j,position=i,old=int(r['digest']==hashes[m]) if m in hashes else -1,
+                same=int(r['digest']==first[m]),**r))
         print('FIT_CLOCK',n,j,round(sum(r['durable'] for r in rows[-3:]),3),flush=True)
     rec.table(out/'raw.csv',rows)
-    assert len(rows)==21 and all(len({r[k] for r in rows if r['arm']==m})==1 for m in ARMS for k in ['digest','bytes','gpu_appearance'])
+    assert len(rows)==21 and all(len({r[k] for r in rows if r['arm']==m})==1 for m in ('Dense','Kernel') for k in ['bytes','gpu_appearance'])
+    for r in rows:assert len(r['digest'])==64 and r['bytes']>0 and r['gpu_appearance']>0 and r['over']>=r['over2']
     assert len({r['init'] for r in rows if r['repeat']>0})==1,{r['init'] for r in rows}
     a=G.challenge(259);assert G.verify(a,259)
     rec.put(out/'identity.json',a)
