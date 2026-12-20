@@ -4,7 +4,7 @@ The optional perfect selection calculation never exports a decision map.
 from . import r44_latticeroute as Q,r44_fullbounds as B
 from .r44_latticeroute import A,R,L,P,sh,rec,torch,np,Path,DEV,time,gc,csv,argparse
 from statistics import mean
-N=B.N
+from . import r43_score as N
 ARMS=('Full','Crop','Holes','Single','Double','Weak','Choose','Shuffled','RGBonly','DepthOnly')
 CEILING=('Reach','One','Two','Choose')
 def root(t):
