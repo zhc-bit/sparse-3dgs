@@ -1,17 +1,16 @@
-"""Reversible archive for R32 C5 counterfactual intermediate PLYs, DEV only.
-Each archive has its own full first mesh, and decodes all others using this mesh.
-Round-32 score, input, final portfolios, receipts and model weights stay intact.
+"""34. Seven older grid ablations. Preserve original and final meshes, weights and all signed measurements.
+Only work on the explicitly registered development + previously seen groups.
 """
 from . import r44_cold as C
 from pathlib import Path
 import hashlib,os,json,re,zipfile,argparse,stat,sys
 import numpy as np
-STAGE=('32C5Addr','32C5FullAddr','32C5BoxAddr')
-SCANS=(24,37,40,106)
-SLOTS=tuple((k,n) for k in STAGE for n in SCANS)
+STAGE=("34AFixedGrid","34AWideGrid","34EFixedGrid","34EWideGrid","34ResolvedGrid","34TResolvedGrid","34TWideGrid")
+KEYS=("center","direct","forward","noopt","recheck")
+SLOTS=tuple((k,n) for k in STAGE for n in ((55,63,65,69,83,97) if k.startswith("34T") else (24,37,40,106)))
 ROOT=C.ROOT
-FROM=ROOT/'sparse-round32/job-13132146'
-HOME=ROOT/'sparse-round44/job-18193332/reports/cold32-c5'
+FROM=ROOT/'sparse-round34/job-1494311'
+HOME=ROOT/'sparse-round44/job-18193332/reports/cold34-grid'
 sha=C.sha
 def dump(v):return json.dumps(v,sort_keys=True,separators=(',',':')).encode()
 def dig(b):return hashlib.sha256(b).hexdigest()
@@ -28,13 +27,14 @@ def scope(i):
     assert d.resolve(strict=True)==d and ROOT in d.parents and d.is_dir()
     orig=C.safe(d/'sealed.json');z=json.loads(orig.read_bytes())
     assert z['scan']==n and z['stage']==t
-    files={k:x for k,x in z['files'].items() if k.endswith('.ply')}
-    assert 1<=len(files)<=40 and all(re.fullmatch(r'[a-z0-9_]+\.ply',k) for k in files)
-    assert not set(['raw.ply','mesh.ply','middle.ply','final.ply'])&set(files)
-    for k,h in files.items():
-        assert k[:-4] in z['arms'] and z['states'][k[:-4]]['mesh']['sha']==h
-        assert k[:-4]+'.npz' in z['files'] and C.safe(d/(k[:-4]+'.npz')).is_file()
-    assert all(p.name in files for p in d.glob('*.ply'))
+    assert set(KEYS)<=set(z["arms"])
+    files={k+".ply":z["files"][k+".ply"] for k in KEYS}
+    assert all(re.fullmatch(r"[a-f0-9]{64}",x) for x in files.values())
+    for k in KEYS:assert sha(C.safe(d/(k+".npz")))==z["files"][k+".npz"]
+    for k,h in z["files"].items():
+        if k.endswith(".ply") and k not in files:
+            assert k[:-4] in z["arms"] and C.safe(d/k).is_file() and not (d/k).is_symlink()
+    assert all(k in z["files"] for k in ("middle.ply","raw.ply","jointly.ply"))
     own(HOME);label=t+'-'+str(n)
     return d,dict(slot=i,stage=t,scan=n,files=files,receipt=sha(orig)),C.safe(HOME/(label+'.zip')),C.safe(HOME/(label+'.json'))
 def raw(d,src,k):
@@ -50,21 +50,25 @@ def split(raw):
     v=a+n*24
     assert n>0 and m>0 and v+m*13==len(raw)
     return (raw[:a],raw[a:v],raw[v:])
-def xor(x,y):
-    a=np.frombuffer(x,dtype=np.uint8).copy();b=np.frombuffer(y,dtype=np.uint8)
-    a[:len(b)]^=b[:len(a)]
-    return a.tobytes()
-def delta(raw,base):
-    a,b,c=split(raw);u,v,w=base
-    return a+xor(b,v)+xor(c,w)
+def segment(x,w,back):
+    b=np.frombuffer(x,np.uint8)
+    if not back:
+        y=b.reshape(-1,w).T.copy()
+        y[:,1:]=y[:,1:]-y[:,:-1]
+        return y.tobytes()
+    z=np.add.accumulate(b.reshape(w,-1),axis=1,dtype=np.uint8)
+    return z.T.tobytes()
+def convert(u,back=False):
+    a,b,c=split(u)
+    return a+segment(b,24,back)+segment(c,13,back)
 def create(d,src,out):
     records={}
     with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1,allowZip64=True) as z:
-        z.writestr('source.json',dump(src));anchor=None
+        z.writestr('source.json',dump(src))
         for k in sorted(src['files']):
             u,stamp=raw(d,src,k);records[k]=stamp
-            if anchor is None:z.writestr(k,u);anchor=split(u)
-            else:z.writestr(k,delta(u,anchor))
+            a=convert(u);assert convert(a,True)==u
+            z.writestr(k,a)
         z.writestr('stamps.json',dump(records))
     return records
 def pack(i):
@@ -79,25 +83,23 @@ def pack(i):
             records=json.loads(z.read('stamps.json'))
     src=sum(x[2] for x in records.values());size=C.signature(out)[2]
     assert size<src
-    info=dict(source=s,mode='full-anchor-xor-v1',signature=records,original=src,size=size,archive=sha(out))
+    info=dict(source=s,mode='layout-byte-delta-v1',signature=records,original=src,size=size,archive=sha(out))
     put(meta,info)
     return verify(i,expect=True)
 def verify(i,expect=None,restore='',release=False):
     d,s,out,meta=scope(i);m=json.loads(meta.read_bytes())
-    assert m['source']==s and m['mode']=='full-anchor-xor-v1'
+    assert m['source']==s and m['mode']=='layout-byte-delta-v1'
     assert C.signature(out)[2]==m['size'] and sha(out)==m['archive']
     assert set(m['signature'])==set(s['files']) and (not restore or restore in s['files'])
     src=0;left=0
     with zipfile.ZipFile(out) as z:
         assert z.read('source.json')==dump(s) and z.read('stamps.json')==dump(m['signature'])
         assert sorted(z.namelist())==sorted([*s['files'],'source.json','stamps.json'])
-        anchor=None
         for k,h in sorted(s['files'].items()):
             stamp=m['signature'][k];p=C.safe(d/k);src+=stamp[2]
             assert z.getinfo(k).file_size==stamp[2]
             a=z.read(k)
-            if anchor is None:anchor=split(a);u=a
-            else:u=delta(a,anchor)
+            u=convert(a,True)
             assert dig(u)==h and len(u)==stamp[2] and src<=m['original']
             if expect is not None:assert p.exists()==expect
             if p.exists():
@@ -113,20 +115,21 @@ def verify(i,expect=None,restore='',release=False):
     if release:assert not left
     a=dict(slot=i,reference=sha(meta),archive=m['archive'],members=len(s['files']),bytes=src,
         packed=m['size'],recovered=src-m['size'])
-    print('C5_ARCHIVE',i,len(s['files']),left,src,m['size'],src-m['size'],flush=True)
+    print('GRID34_ARCHIVE',i,len(s['files']),left,src,m['size'],src-m['size'],flush=True)
     return a
 def test(i):
     d,s,p,m=scope(i);x=None;before=0
     for k in sorted(s['files']):
         u,_=raw(d,s,k);before+=len(u)
-        if x is None:x=split(u)
-        else:assert delta(delta(u,x),x)==u
-    print('C5_SCOPE',i,len(s['files']),before,flush=True)
+        assert convert(convert(u),True)==u
+    print('GRID34_SCOPE',i,len(s['files']),before,flush=True)
 def main():
     a=argparse.ArgumentParser()
     a.add_argument('action',choices=('scope','pack','verify','release','check','restore'))
-    a.add_argument('--slots',nargs='+',type=int,choices=range(12));a.add_argument('--seal');a.add_argument('--one')
+    a.add_argument('--slots',nargs='+',type=int,choices=range(len(SLOTS)));a.add_argument('--seal');a.add_argument('--one')
     q=a.parse_args();assert __debug__ and ROOT.resolve()==ROOT
+    refs=[[t,n,sha(C.safe(FROM/t/f'scan{n}'/'sealed.json'))] for t,n in SLOTS]
+    assert dig(json.dumps(refs).encode())=="54c735ed6fcb6c5336280d48a7907d72acd354785f8a0aa3bc436c20e897d38a"
     slots=q.slots or list(range(len(SLOTS)));assert len(set(slots))==len(slots)
     own(HOME);p=HOME/'manifest.json';C.safe(p)
     if q.action=='scope':
@@ -136,12 +139,12 @@ def main():
     if q.action=='verify':
         assert not q.slots
         r=[verify(i,True) for i in slots]
-        assert sum(x['members'] for x in r)==319 and sum(x['bytes'] for x in r)==18071692564
+        assert sum(x['members'] for x in r)==160 and sum(x['bytes'] for x in r)==7960042397
         put(p,r);print('ARCHIVE_SEAL',sha(p),sum(x['recovered'] for x in r),flush=True)
     if q.action in ('release','check'):
         assert q.seal and sha(p)==q.seal
         r=json.loads(p.read_bytes())
-        assert len(r)==len(SLOTS) and sum(x['members'] for x in r)==319
+        assert len(r)==len(SLOTS) and sum(x['members'] for x in r)==160
         for i in slots:
             assert r[i]==verify(i)
             if q.action=='release':
