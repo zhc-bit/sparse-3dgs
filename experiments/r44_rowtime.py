@@ -24,12 +24,28 @@ def cache(bank,m,lib):
             h+=v["v"];bar+=v["v"][:,None]*v["d"];cost+=z.bytes
             views.append(v)
     return (views,h,bar/h[:,None].clamp_min(1.e-12),ad),cost
+def check_calib(m,bank,w,meta,ref):
+    assert len(ref)==2*N
+    rows=[];K=np.asarray(meta["K"],dtype="f8")
+    for i,(cam,target) in enumerate(bank["full"]+bank["std"]):
+        j=i%N;k=K[j] if i<N else np.asarray(w["K"][j],dtype="f8");e=w["E"][j]
+        assert B.sha(k)==ref[i]["intrinsics"] and B.sha(np.rint(sh.numpy(target)*255.).astype("u1"))==ref[i]["image"]
+        def alpha(c):return S0.render(c,*S0.query(c,m))["alpha"]
+        def make(x):return S0.calibration(x,e,*target.shape[:2])
+        a=alpha(cam);q=make(k);b=alpha(q)
+        assert V.digest(b)==ref[i]["alpha"]
+        assert torch.equal(a,alpha(make(k.astype("f4") if i<N else k)))
+        if i>=N:assert torch.equal(a,b)
+        for key in ("viewmatrix","campos"):assert torch.equal(getattr(cam.raster_settings,key),getattr(q.raster_settings,key))
+        d=(a-b).abs();p=float((cam.raster_settings.projmatrix-q.raster_settings.projmatrix).abs().max())
+        rows.append(dict(index=i,alpha=V.digest(a),g16=V.digest(b),camera=p,changed=int((d>0.).sum()),max=float(d.max()),avg=float(d.mean())))
+        assert p<1.e-5
+    return rows
 def audit(S,ref,k):
     assert len(S[0])==len(ref)==2*N
     for i,v in enumerate(S[0]):
         row=ref[i]
         assert V.digest(S0.render(v["cam"],*v["op"])["alpha"])==row["alpha"]
-        assert B.sha(np.rint(sh.numpy(v["y"])*255.).astype("u1"))==row["image"]
         if k=="Rows":assert v["cache"].nnz>0
 def once(bank,m,c0,lib,kind,r,d,g,ref,hs):
     gc.collect();torch.cuda.empty_cache();torch.cuda.reset_peak_memory_stats()
@@ -75,13 +91,15 @@ def run(sc,h,tag,lib):
         g=sh.geo_digest(geom);assert g==q["source"]["geometry"] and q["source"]["meta"]==meta
         f=Q.folder(sc,"compact2");rec.match(f/"verified.json",req["compact"])
         assert rec.verify(f)["request"]["geometry"]==g
-        ref=H.U.table(p/"K.csv");load=timestamp()-start
+        load=timestamp()-start
+        ref=check_calib(m,bank,w,meta,H.U.table(p/"K.csv"))
+        print("CAL_CHECK",sc,N,max(z["camera"] for z in ref),max(z["avg"] for z in ref),flush=True)
         files=[d/"request.json"];summary=[];steps=[];source=[];hs=[]
         for r in range(5):
             for k in (["Native","Rows"] if r%2==0 else ["Rows","Native"]):
                 z,a,b,x=once(bank,m,c0,lib,k,r,d,g,ref,hs)
                 summary.append(z);steps+=a;source+=b;files+=x
-        for name,items in [("time",summary),("steps",steps),("source",source)]:
+        for name,items in [("calibration",ref),("time",summary),("steps",steps),("source",source)]:
             f=d/(name+".csv");rec.table(f,items);files.append(f)
         md=max(abs(t["obj"]/summary[0]["obj"]-1) for t in summary)
         vals=np.array([t["psnr"] for t in source if t["step"]==24]).reshape(10,2*N)
