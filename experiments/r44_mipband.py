@@ -53,7 +53,7 @@ def choices(b,c,mu,x,idx):
     def add(u):return np.clip(base+u,0.,1.)
     out={'Mean':np.broadcast_to(mu,base.shape),'Near':near,'Low':a,'Shrink':base,
          'Geo':add(weight*shift),'Shuffle':add(weight*shift[perm]),'NearResidual':add(weight*(near-a)),
-         'Half':add(.5*first[:,None]*shift),'Overwrite':np.where(first[:,None],c['first'],base),
+         'Half':add(np.float32(.5)*first[:,None]*shift),'Overwrite':np.where(first[:,None],c['first'],base),
          'First':np.where(first[:,None],c['first'],0.)}
     for key in ('Geo','Shuffle','NearResidual','Half','Overwrite'):
         assert np.array_equal(out[key][~first],base[~first])
@@ -70,7 +70,7 @@ def freeze(sc,tag,h,prior):
             x,z,c,mu,i=state(j,cache);b=low(x,z,mu);f=p/f'base{j}.npz'
             P.deposit(f,**b);files.append(f)
             assert G.R.L.digest(b)==G.R.L.digest(P.load(f))
-            out=choices(b,c,mu,x,i);assert all(np.isfinite(y).all() and y.dtype==np.float32 for y in out.values())
+            out=choices(b,c,mu,x,i);assert all(np.isfinite(y).all() and y.dtype==np.float32 for y in out.values()),[(k,v.dtype,np.isfinite(v).all()) for k,v in out.items()]
             q=dict(index=j,idx=i,pixels=len(c['stage']),opportunities=int((c['stage']>0).sum()),
                    gate=float(b['weight'].mean()) if len(b['weight']) else 0.,base=G.R.L.digest(b))
             q.update({k:B.sha(v) for k,v in out.items()});rows.append(q)
