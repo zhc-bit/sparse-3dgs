@@ -24,10 +24,10 @@ def book(n,t,k,h):
     return a,task,cloud,check,row['summary'],row['request']['source']
 def load_cover(n,pin,key):
     d=M.coverage(COVER)/'sealed';rec.match(d/'verified.json',pin)
-    head=rec.verify(d)['request'];assert head['origin']==X.NATIVE
+    head=rec.verify(d)['request'];assert head['origin']==X.NATIVE and head['commit']=='cb717c3788f27594315b6a9a4ddc08a6977fcf0a'
     p=M.coverage(COVER)/key/f'scan{n}';rec.match(p/'verified.json',head['pins'][f'{n}-{key}'])
     a=rec.verify(p);s=rk.arr(p/'found.npz')
-    assert L.digest(s)==a['digest'] and a['request']==M.spec(COVER,n,key)
+    assert L.digest(s)==a['digest'] and a['request']==dict(M.spec(COVER,n,key),commit='cb717c3788f27594315b6a9a4ddc08a6977fcf0a')
     return s,X.rows(p/'views.csv')
 
 def scanner(n,pin,label):
