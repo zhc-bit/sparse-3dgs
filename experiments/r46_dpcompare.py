@@ -106,7 +106,10 @@ def run(t,h):
         arms=[k for k in ("DPO","DPP") if D.good(g[k])]
         for k in ("DPO","DPP"):
             if k not in arms:
-                assert t=="first";D.failed(n,k,g[k])
+                assert t=="first"
+                # The lock is the receipt after source verification. Rebuild it from its input.
+                model,_=D.failed(n,k,{key:value for key,value in g[k].items() if key!="source"})
+                assert model==g[k]
                 fail.append(dict(scan=n,method=k,points=g[k]["count"],nan=g[k]["bad"],ply=g[k]["ply"]))
         image_tot,obs,images=image(n,where,g,h,arms)
         for x in obs:x["method"]=labels[x["method"]]
