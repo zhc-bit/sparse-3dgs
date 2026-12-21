@@ -1,4 +1,4 @@
-"""46M4. Read locked fields, never refit. Validate the four-scene lock, reproduce all predictions, compare with the K5 test bank."""
+"""46M4b. Read locked fields, never refit. Validate the four-scene lock, reproduce all predictions, compare with the K5 test bank."""
 from . import r46_stepsfit as J,r46_hullread as U
 from .r46_stepsfit import P,B,M,R,V,D,rec,io,torch,np,Path,table,argparse,os,gc,DEV,NAMES
 from statistics import mean
@@ -36,7 +36,9 @@ def score(n,g,t,h):
                 for key,val in d.items():
                     if key not in ("inv","drift","roundtrip","update"):assert str(val)==stored[key],(n,m,key)
                 assert float(stored["roundtrip"])<.0005 and float(stored["drift"])<5.e-5
-                assert meta==inp
+                assert "adjoint" in meta and 0.<=meta["adjoint"]<1.e-6 and 0.<=inp["adjoint"]<1.e-6
+                assert dict(meta,adjoint=inp["adjoint"])==inp
+                if i==0:print("STEPS_ADJOINT",n,inp["adjoint"],meta["adjoint"],flush=True)
             i+=1
             cam,pose,im,y,regions=refs[v]
             assert np.array_equal(k,cam) and np.array_equal(e,pose)

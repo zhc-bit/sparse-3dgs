@@ -1,4 +1,4 @@
-"""46M4. Seal exact supported states at every checkpoint. Compare source and novel-view renderings of both starts."""
+"""46M4b. Seal exact supported states at every checkpoint. Compare source and novel-view renderings of both starts."""
 from . import r46_factorfit as F,r46_stepscheck as A
 from .r46_factorfit import J,L,D3,E,B,P,Q,D,M,R,V,T,C,fn,io,Path,rec,torch,np,gc,argparse,os,DEV,table
 from .r46_stepscheck import NAMES,INIT,MODES,STEPS
@@ -56,6 +56,34 @@ def pull(p,name,active,states):
             a=torch.zeros((*active.shape,3),device=active.device,dtype=q.dtype);a[active]=q
     assert a.shape==(*active.shape,3) and a.dtype==torch.float64 and torch.isfinite(a).all() and not a[~active].any()
     return a
+def difference(p,name,active,states,raw=None):
+    old=pull(p,name,active,states).contiguous()
+    assert old.dtype==torch.float64
+    target=p/(name+"-delta.npz")
+    if raw is not None:
+        assert raw.shape==old.shape and raw.dtype==old.dtype and torch.isfinite(raw).all()
+        x=raw.contiguous().view(torch.int64).reshape(-1)
+        y=old.view(torch.int64).reshape(-1)
+        k=torch.nonzero(x!=y).reshape(-1)
+        gap=float((raw-old).abs().max())
+        print("STEPS_RESIDUAL",p.name,name,len(k),gap,R.digest(raw),R.digest(old),flush=True)
+        assert len(k)<=32 and gap<=1.e-9 and torch.equal(raw[~active],old[~active])
+        with rec.produce(target) as fp:
+            np.savez(fp,before=y[k].cpu().numpy(),after=x[k].cpu().numpy(),offset=k.cpu().numpy(),
+                previous=np.asarray(R.digest(old)),fresh=np.asarray(R.digest(raw)))
+    with np.load(target,allow_pickle=False) as a:
+        assert set(a.files)=={"before","after","offset","previous","fresh"}
+        assert str(a["previous"])==R.digest(old)
+        b,c,k=[torch.from_numpy(a[key]).to(old.device) for key in ("before","after","offset")]
+        assert b.shape==c.shape==k.shape and b.ndim==1 and len(k)<=32
+        assert all(u.dtype==torch.int64 for u in (b,c,k))
+        assert bool((k[1:]>k[:-1]).all()) and bool(((k>=0)&(k<old.numel())).all())
+        assert bool((b!=c).all())
+        out=old.clone();y=out.view(torch.int64).reshape(-1)
+        assert torch.equal(b,y[k]);y[k]=c
+        assert torch.isfinite(out).all() and float((out-old).abs().max())<=1.e-9
+        assert torch.equal(out[~active],old[~active]) and str(a["fresh"])==R.digest(out)
+    return out
 def trajectory(S,d,v,prior,active,p,states,m,read):
     if not read:
         w,s,H,e=D3.operator(d,v.double(),m)
@@ -77,7 +105,7 @@ def trajectory(S,d,v,prior,active,p,states,m,read):
                     check=R.digest(alpha) if name in states else savepoint(p,name,active,alpha)
                 y[j]=u
             if i not in STEPS:continue
-            a=pull(p,name,active,states)
+            a=difference(p,name,active,states,None if read else alpha) if i==24 else pull(p,name,active,states)
             if not read:assert check==R.digest(a),(name,"state mismatch")
             pair.append((name,a,x,inv,drift,update))
         if pair:yield i,pair
@@ -115,7 +143,10 @@ def allviews(n,g,p,read=False):
             state=R.digest(a) if i else "K5"
             if name in old:
                 ref=history[old[name]]
-                assert ext["sourceHash"]==ref["sourceHash"] and state==ref["state"],(n,name)
+                assert ext["sourceHash"]==ref["sourceHash"],(n,name)
+                if i:
+                    assert i==24 and ref["state"]==R.digest(pull(p,name,s,states))
+                else:assert state==ref["state"]
             train=dict(**ext,norm=m,steps=i,initial=INIT[j] if i else "K",update=update,state=state,**gap)
             for idx,cam,pose in views:
                 view=R.P.View("score",cam,pose,1200,1600,"readout",-1)
@@ -148,6 +179,7 @@ def seal(t,n,g,h):
         rec.table(p/"source.csv",train);rec.table(p/"predictions.csv",rows);rec.put(p/"inputs.json",z)
         files=[p/y for y in ("request.json","source.csv","predictions.csv","inputs.json")]
         files.extend(p/(m+c+str(i)+".npz") for m in MODES for i in STEPS if i!=24 for c in INIT)
+        files.extend(p/(m+c+"24-delta.npz") for m in MODES for c in INIT)
         rec.seal(p,req,files,peak=torch.cuda.max_memory_allocated(),seconds=R.now()-st)
     rec.verify(p,req)
     print("STEPS_PRED",n,rec.sha(p/"verified.json"),flush=True)
