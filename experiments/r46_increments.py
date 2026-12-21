@@ -92,7 +92,12 @@ def inputs(n,g):
     assert torch.isfinite(v).all() and (v>=0).all()
     d=fn.normalize(dirs.double(),dim=-1)
     def get(m):
-        a=J.Z.pull(p,m,s,states)
+        # Replay exactly the state chosen at the M4c readout. The three reused
+        # trials retain their sealed sparse deltas. Only 106 used the M3 bridge.
+        if m=="GZ24" and str(n) in J.FINISHED:
+            a=J.Z.difference(p,m,s,states)
+        else:
+            a=J.Z.pull(p,m,s,states)
         assert R.digest(a)==logs[m]["state"]
         return a
     op=get("GZ12");en=get("GZ24")
