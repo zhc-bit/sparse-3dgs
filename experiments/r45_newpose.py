@@ -5,8 +5,23 @@ ROOT=B.HOME/"results/45F4-extra/videos1"
 PRIOR={"bonsai3":"253c5d9cf20fae47ee31957beaa240370faf81476ce2b67e93c7f3625f4c470f","garden3":"52a41a8fb74987b4d79ebf6a312e84c0f4ef550ca56dd212b8093d0bbc058e70","bonsai5":"758abbc3887b6fe14a56a4d01c10d5fac07953ecb5b552b5ca1a1905c388193b","garden5":"5580ae4ec0f2d96aef9386ccef7d0080ebea4ef900696a6359e5b24db93e2ad9"}
 TARGET={"bonsai5":[1,147,218,178,109,281],"bonsai3":[1,147,218,178,109,281],"garden5":[33,167,158,16,29,89],"garden3":[33,167,158,16,29,89]}
 SEEDS=U.SEEDS
-put=U.put
-release=U.release
+def put(p,q):
+    assert ROOT in p.parents and p.resolve()==p
+    with p.open("x",encoding="utf8") as f:json.dump(q,f,sort_keys=True,indent=2,allow_nan=False)
+def release(d,y,a,dt,peak):
+    assert ROOT in d.parents and d.resolve(strict=True)==d
+    assert tuple(y.shape) in ((20,576,1024,3),(16,576,1024,3)) and torch.isfinite(y).all()
+    clip=(y.detach().float().clamp(-1.,1.)+1.)*.5
+    seq=(clip*255.).round().byte().cpu().numpy()
+    target=clip[15].cpu().numpy()
+    assert np.array_equal(np.rint(target*255.).astype("u1"),seq[15])
+    for key,v in (("all",seq),("target",target)):
+        f=d/(key+".npy")
+        with f.open("xb") as z:np.save(z,v,allow_pickle=False)
+        assert np.array_equal(v,np.load(f,allow_pickle=False))
+    put(d/"rng.json",a)
+    put(d/"verified.json",dict(files={f.name:sha(f) for f in d.iterdir()},seconds=dt,peak=peak,shape=list(seq.shape),
+                  keep=16,drop=len(seq)-16,index=15,target=raw(target),low=float(y.min()),high=float(y.max()),outside=float((y.abs()>1).float().mean())))
 CODE="6adf56045d885a403f3f2fdcded33ecf8af0cef49ba267573114e67986e1fc05"
 def sources(key,pin,tag):
     n=int(key[-1]);sc=key[:-1];assert tag.isalnum()
