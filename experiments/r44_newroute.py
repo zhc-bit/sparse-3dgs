@@ -68,7 +68,7 @@ def run(sc,t):
             trace+=checks
             a=d/f"guide{j}.npz";P.deposit(a,rgb=seq,K=mats,E=poses,grid=grid);files.append(a)
             reread=P.load(a);assert all(np.array_equal(x,reread[key0]) for key0,x in (("K",mats),("E",poses),("rgb",seq),("grid",grid)))
-            print("F4_PATH",key,m["part"],j,int(cam["idx"]),ref,round(r["angle"],3),round(r["rotation"],3),box,flush=True)
+            print("F4_PATH",key,cam["part"],j,int(cam["idx"]),ref,round(r["angle"],3),round(r["rotation"],3),box,flush=True)
         for name,items in (("selected",index),("trace",trace)):
             a=d/(name+".csv");rec.table(a,items);files.append(a)
         assert len(trace)==114 and len(index)==6
