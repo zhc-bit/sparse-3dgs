@@ -61,7 +61,7 @@ def dest(t,k,phase):
     return rec.checked(d if phase=="lock" else d/k)
 
 def pairs(x,z,low,jack,samples,guide,r,ref):
-    first,image,selected,keep,info=warp(guide,r,z,low)
+    first,image,selected,mapped_ok,info=warp(guide,r,z,low)
     target=int(r["idx"])
     dist=np.rint(J.distance_transform_edt(z)[z]**2).astype("i8")
     assert dist.min()==1
@@ -91,7 +91,7 @@ def pairs(x,z,low,jack,samples,guide,r,ref):
             mask=mask,out=B.sha(img),keep=keep,term=B.sha(video))
         if method in ref:
             assert all(str(item[k])==ref[method][k] for k in ("gate","mask","pixels","protected","out","keep"))
-        return item,b,video,keep
+        return item,b,video,mapped_ok
     zero=np.zeros_like(lowpart)
     for name,b in (("Low",low[z]),("Jack",jack),("Shrink",None)):
         yield variant(name,name,-1,-1,zero,0.,1.,b)
@@ -101,7 +101,7 @@ def pairs(x,z,low,jack,samples,guide,r,ref):
     yield emit("First",first)
     for meth,f in (("Rotation",0.),("Plane",1.)):
         y,a=image(f)
-        if info["factor"]==f:assert np.array_equal(y,selected) and np.array_equal(a,keep)
+        if info["factor"]==f:assert np.array_equal(y,selected) and np.array_equal(a,mapped_ok)
         yield emit(meth,y)
     yield emit("Select",selected)
     goal=transform(samples[0]);den=float((goal**2).sum()/3.)
@@ -110,7 +110,7 @@ def pairs(x,z,low,jack,samples,guide,r,ref):
     eq=variant("Equal","Equal",0,target,change,den,math.sqrt(den/power))
     assert abs(eq[0]["power"]-den)<1.e-8*max(1.,den)
     yield eq
-    mix=selected.copy();mix[z]=np.where(keep[:,None],selected[z],samples[0][z])
+    mix=selected.copy();mix[z]=np.where(mapped_ok[:,None],selected[z],samples[0][z])
     yield emit("Hybrid",mix)
     for seed,suffix,a in zip((0,*E.SEEDS),("","S1","S2"),samples):
         g0=transform(a)
