@@ -10,6 +10,12 @@ def home(t):
     return rec.checked(HOME/"evaluation"/t)
 def check(n,arm,q):
     h=q["model"];d,r,src,m=T.verify(n,q["fit"],arm,h)
+    security={}
+    if q["fit"]=="paired1":
+        from . import r46_dppaired as Pair
+        security=Pair.validate(n,arm,"paired1",h,q["guard"])
+        assert q["native"]==q["grid"]=="paired1" and security["active"]==r["checks"][0]["propagations"]
+    else:assert q["fit"] in ("a","b") and "guard" not in q
     assert r["request"]["source"]==rec.sha(Path(T.__file__))
     c=rec.read(d/"effective.json")
     assert c["seed"]==0 and c["points"]==r["request"]["prior"]["count"]
@@ -35,7 +41,7 @@ def check(n,arm,q):
         assert desc["faces"]>0 and desc["vertices"]>0 and desc["sha"]==v["files"]["surface.ply"]
         files[stage]=dict(path=str(a/"surface.ply"),sha=desc["sha"],faces=desc["faces"],vertices=desc["vertices"])
     info=dict(points=c["points"],gaussians=r["checks"][0]["count"],propagations=r["checks"][0]["propagations"],
-         fit=r["seconds"],peak=r["peak"],**outcomes)
+         fit=r["seconds"],peak=r["peak"],**outcomes,**security)
     return dict(artifacts=files,observed=info,source=rec.sha(src/"verified.json"),**q),c
 def failed(n,arm,q):
     from plyfile import PlyData
@@ -70,9 +76,14 @@ def join(n,plans):
     return {"DPO":a,"DPP":b,"K5":dict(field=u["files"]["field.json"]["sha"],mesh=u["files"]["surface.ply"]["sha"],
         triplet=u["files"]["triplet.json"]["sha"],source=I.LOCK[SIX.index(n)%2],read=I.READ[str(n)])}
 def proof():
-    return {Path(f).name:rec.sha(Path(f)) for f in (I.__file__,T.__file__,N.__file__,C.__file__,V.__file__,__file__)}
+    from . import r46_dppaired as Pair
+    return {Path(f).name:rec.sha(Path(f)) for f in (I.__file__,T.__file__,N.__file__,C.__file__,V.__file__,Pair.__file__,__file__)}
 def freeze(t,raw):
-    assert set(raw)==set(map(str,SIX))
+    assert set(raw)==set(map(str,SIX)) and t in ("first","paired1")
+    for k in raw.values():
+        assert set(k)==set(T.CAL)
+        assert all((v["fit"]=="paired1")== (t=="paired1") for v in k.values())
+        if t=="paired1":assert all(good(v) and "guard" in v for v in k.values())
     bank={}
     for n in SIX:
         bank[str(n)]=join(n,raw[str(n)])

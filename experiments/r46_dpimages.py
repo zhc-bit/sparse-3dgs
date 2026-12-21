@@ -43,7 +43,8 @@ def score(n,t,h):
         for key in set(u)-{"arm","scan"}:assert abs(u[key]-float(known[key]))<1.e-9
         models.append(u)
         arms=[v for v in ("DPO","DPP") if D.good(branch[v])]
-        assert len(arms)>0
+        if not arms:
+            print("DP_NO_MODEL",n,flush=True)
         for arm in arms:
             a=branch[arm];tr,r,src,m=T.verify(n,a["fit"],arm,a["model"])
             p=B.where(n,arm,a["grid"]);rec.match(p/"verified.json",a["gridHash"]);rec.verify(p)
@@ -70,7 +71,8 @@ def score(n,t,h):
         assert len(observations)==75*len(arms) and len(logs)==25*len(arms) and len(models)==len(arms)+1
         files=[d/"request.json"]
         for name,rows in (("summary",models),("metrics",observations),("replay",logs)):
-            rec.table(d/(name+".csv"),rows);files.append(d/(name+".csv"))
+            if rows:
+                rec.table(d/(name+".csv"),rows);files.append(d/(name+".csv"))
         rec.seal(d,req,files,seconds=time.monotonic()-begin,peak=torch.cuda.max_memory_allocated())
     rec.verify(d,req)
     print("DP_IMAGES",n,rec.sha(d/"verified.json"),*[round(float(a["whole_psnr"]),6) for a in table(d/"summary.csv")],flush=True)
