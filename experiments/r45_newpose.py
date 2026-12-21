@@ -7,7 +7,7 @@ TARGET={"bonsai5":[1,147,218,178,109,281],"bonsai3":[1,147,218,178,109,281],"gar
 SEEDS=U.SEEDS
 put=U.put
 release=U.release
-CODE="32ceca87060a1bb68b7efe3675681959eb521191d1b8e7b234aa057d906c3c40"
+CODE="6adf56045d885a403f3f2fdcded33ecf8af0cef49ba267573114e67986e1fc05"
 def sources(key,pin,tag):
     n=int(key[-1]);sc=key[:-1];assert tag.isalnum()
     d=W44/f"mip{n}/proposals"/sc/tag
