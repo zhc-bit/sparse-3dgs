@@ -59,7 +59,7 @@ def run(n,arm,t):
         assert it==i+1 and not args and not kw and f["loss"] is loss
         i=it
         p={g["name"]:g["params"][0] for g in ga.optimizer.param_groups}
-        assert len(p)==6 and "xyz" in p
+        assert set(p)=={"xyz","knn_f","f_dc","f_rest","opacity","scaling","rotation"}
         old(loss,retain_graph=True)
         grads={k:v.grad for k,v in p.items() if v.grad is not None}
         check={"loss":loss,**p,**{"grad_"+k:v for k,v in grads.items()}}
