@@ -125,8 +125,8 @@ def data(k,h):
     assert len(ref)==84 and len(reg)==12
     from . import r44_posecontrols as D7
     prev7=D7.dest("poses2",k,"pred")
-    pins7=rec.read(D7.dest("poses2",k,"lock")/"verified.json",F7)["config"]
-    rec.match(prev7/"verified.json",rec.read(D7.dest("poses2",k,"lock")/"verified.json",F7)["pins"][k])
+    pins7=rec.read(D7.dest("poses2",k,"lock")/"verified.json",F7)["request"]["config"]
+    rec.match(prev7/"verified.json",rec.read(D7.dest("poses2",k,"lock")/"verified.json",F7)["request"]["pins"][k])
     rec.verify(prev7,pins7[k]);assert pins7[k]["video"]==h
     rows7=H.U.table(prev7/"predictions.csv");assert len(rows7)==252
     frames={};sources={};logs=[]
