@@ -7,9 +7,9 @@ VROOT=rec.base(45)/"results/45F4-extra/videos1"
 ROOT=rec.base(44)/"results/44G26-extra"
 KEYS=L.KEYS
 JACK={"bonsai5":"f8c05a859ae35a611c04545209a13d8ff2043c2f6c508dbd0706ba604fec9798","bonsai3":"71f1a491be0a87fda58740c863962d2dae44b2da9529371e057f73dc977c39f5","garden5":"bd55ccad1fd7cf69d0099ae8367f7b76a5ebabf4b314fbfaf14a610210e0ba8d","garden3":"1dde2058afd6f1d9312cfe28b1276500c7bbd7693abe0174c8c815fd74b51bef"}
-VIDEO="f73a88e5e5411ac657f694db9d15f4920dc8dcc217b38bfc6bda239e6b6399dd"
-COMMIT="01bc070fb690f44733a707d6b683ca29402f8b4d"
-ROUTE="32ceca87060a1bb68b7efe3675681959eb521191d1b8e7b234aa057d906c3c40"
+VIDEO="560a80bc2776429c0339c476f853b8bf5b5d5f28e8889d27cec19baa9145e0b3"
+COMMIT="a3c868716f2152196504c58a757a27508d429b69"
+ROUTE="6adf56045d885a403f3f2fdcded33ecf8af0cef49ba267573114e67986e1fc05"
 NAMES=("Low","Fixed","DC","Shift","Minus","Centered","Raw","Seed1","Seed2","Mean","Both","Jack","JackPlus","JackShift")
 def dest(t,k,phase):
     assert t.isalnum() and k in KEYS and phase in ("pred","score","lock")
@@ -45,7 +45,7 @@ def film(k,h):
     p=rec.checked(VROOT/k);v=rec.read(p/"verified.json",h)
     q=rec.read(p/"config.json",v["config"]);assert q==v["request"]
     assert q["key"]==k and q["commit"]==COMMIT and q["code"]["r45_newpose.py"]==VIDEO
-    assert q["tag"]=="vcnew1" and set(v["clips"])=={f"{idx}-{s}-Extend" for idx in D4.TARGET[k[:-1]] for s in E.SEEDS}
+    assert q["tag"]=="vcnew2" and set(v["clips"])=={f"{idx}-{s}-Extend" for idx in D4.TARGET[k[:-1]] for s in E.SEEDS}
     past=rec.read(L.OLD/k/"verified.json",L.PINS[k])["request"]
     assert all(q[f]==past[f] for f in ("steps","eta","fs","cfg","prompt","spacing","rescale","weight","torch"))
     assert all(q["code"][f]==g for f,g in past["code"].items())
