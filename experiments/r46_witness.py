@@ -6,7 +6,7 @@ from itertools import product
 import numpy as np,sys,cv2,torch,time,os,tempfile,gc
 A=R.A;S=R.T.S
 PIN="03adae90ef5eb9780d612f9a87f6c3e79f0597ad2846c5921897b5b86edc5ac3"
-ROOT=rec.checked(rec.base(46)/"results/46S7B-witness/v1")
+ROOT=rec.checked(rec.base(46)/"results/46S7B-witness/v2")
 SEED=460731
 STEP=3.
 LIMIT=.6
@@ -20,7 +20,7 @@ norm=lambda x:np.linalg.norm(x,axis=-1)
 def folder(n=None,stage="pred"):
     assert stage in ("pred","lock","score") and ((n is None)==(stage=="lock"))
     return rec.checked(ROOT/stage if n is None else ROOT/stage/f"scan{n}")
-def config():return dict(script=rec.sha(Path(__file__)),pin=PIN,spacing=STEP,bound=LIMIT,seed=SEED,names=list(ALL),prior=.5,parent=PARENT,odd=[-3,-1,1,3],clip=.1)
+def config():return dict(script=rec.sha(Path(__file__)),pin=PIN,spacing=STEP,bound=LIMIT,seed=SEED,names=list(ALL),prior=.5,previous_field=PARENT,odd=[-3,-1,1,3],clip=.1)
 def source(n,g):
     d=R.folder(None,"lock");rec.match(d/"verified.json",PIN);h=rec.verify(d)["request"]
     assert h==dict(pins=h["pins"],**R.config())
