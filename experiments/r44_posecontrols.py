@@ -92,7 +92,7 @@ def data(k,h):
         guide=P.load(p/f"guide{i}.npz");t=guide["rgb"]
         assert t.shape==(20,576,1024,3) and guide["grid"][15]==1. and guide["grid"][-1]==1.25
         assert all(B.sha(img)==r[key] for img,key in ((t,"full"),(t[:16],"prefix"),(t[0],"first"),(t[15],"target")))
-        samples,a=clips(k,v,r,t)
+        samples,a=F.clips(k,v,r,t)
         assert all(u.shape==x.shape and u.dtype==np.float32 for u in samples)
         frames[idx]=samples;sources[idx]=a;logs.extend(a)
     assert [{key:str(v) for key,v in y.items()} for y in logs]==reg and list(frames)==D4.TARGET[sc]
