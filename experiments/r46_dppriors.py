@@ -29,7 +29,7 @@ def normals(src,d):
     (d/"weight").mkdir(exist_ok=False);link(MET,d/"weight"/MET.name)
     read=torch.load
     original=torch.nn.Module.load_state_dict
-    loaded=[]
+    loaded=[];calls=[]
     def loader(path,*a,**kw):
         assert Path(path).resolve(strict=True)==MET
         return read(path,*a,**dict(kw,weights_only=True))
@@ -39,11 +39,21 @@ def normals(src,d):
             train=set(dict(net.named_parameters()))
             bad=sorted(train.intersection(out.missing_keys))
             print("DP_MET_KEYS",len(sd),len(out.missing_keys),len(out.unexpected_keys),len(bad),bad[:3],flush=True)
+            assert set(out.missing_keys)==set(bad)=={"depth_model.encoder.mask_token"} and not out.unexpected_keys
+            m=net.depth_model.encoder
+            assert not m.mask_token.detach().count_nonzero()
+            prepare=m.prepare_tokens_with_masks
+            def guard(x,masks=None):
+                assert masks is None
+                calls.append(tuple(x.shape))
+                return prepare(x,masks)
+            m.prepare_tokens_with_masks=guard
             loaded.append(dict(count=len(sd),missing=out.missing_keys,extra=out.unexpected_keys,absent=bad))
         return out
     with patch.object(torch,"load",loader),patch.object(torch.nn.Module,"load_state_dict",verify):
         invoke(SRC/"Metric3D/test.py",["--data_dir",d,"--image_folder",src/"images","--resolution","2","--get_normal"])
-    assert loaded and not loaded[-1]["absent"]
+    assert len(loaded)==1 and len(calls)==3 and all(q[0]==1 for q in calls),calls
+    print("DP_UNMASKED",calls,flush=True)
     root=d/"normals_metric3d"
     assert sorted(p.stem for p in root.glob("*.npy"))==[f"{j:06d}" for j in IDS]
     stats={}
@@ -53,14 +63,14 @@ def normals(src,d):
         norm=np.linalg.norm(a,axis=2)
         assert np.mean(norm>.5)>.95
         stats[str(j)]=dict(length=np.quantile(norm,[.01,.5,.99]).tolist(),mean=a.mean((0,1)).tolist())
-    return dict(stats=stats,load=loaded),sorted(root.iterdir())
+    return dict(stats=stats,load=loaded,calls=[list(x) for x in calls]),sorted(root.iterdir())
 def mast(src,d):
     # The official script deletes ./tmp. Run inside a new empty workspace private to this single source triplet.
     assert Path.cwd()==d and not (d/"tmp").exists()
     real=shutil.rmtree
     def scoped(p,*a,**kw):
         t=Path(p).resolve(strict=True)
-        assert (d==t.parent or d in t.parents) and not Path(p).is_symlink()
+        assert (d in t.parents or Path(os.environ["TMPDIR"]) in t.parents) and not Path(p).is_symlink()
         return real(p,*a,**kw)
     with patch.object(shutil,"rmtree",scoped):
         invoke(SRC/"mast3r/run_mast3r.py",["--scene_path",src,"--output_dir",d/"result","--use_all_images",
@@ -101,7 +111,8 @@ def main():
              version=str(torch.__version__),source=rec.sha(Path(__file__)),caller=rec.sha(Path(I.__file__)))
         rec.put(d/"request.json",q);os.chdir(d)
         assert d==Path.cwd() and HOME in d.parents
-        temp=d/"private";temp.mkdir()
+        temp=rec.checked(rec.ROOT/"p46-tmp"/(a.stage+a.tag+str(a.scan)))
+        assert len(str(temp))<=69;temp.mkdir(parents=True)
         import tempfile
         for key in ("TMPDIR","TMP","TEMP"):os.environ[key]=str(temp)
         tempfile.tempdir=str(temp)
