@@ -70,11 +70,11 @@ def scene_check(s,a,gauss,arm,z,req,src,model):
         assert tuple(c.gt_normal.shape)==(600,800,3) and torch.equal(c.gt_normal,expect)
         assert c.nearest_names and all(int(k) in IDS and k!=name for k in c.nearest_names)
         assert c.original_image.shape==(3,600,800)
-        rows.append(dict(name=name,peers=c.nearest_names,axis=err,principal=[float(c.Cx),float(c.Cy)],
+        rows.append(dict(name=name,peers=c.nearest_names,axis=list(err),principal=[float(c.Cx),float(c.Cy)],
             rgb=I.sha(C.cpu(c.original_image)),normal=I.sha(C.cpu(c.gt_normal)),
             edge=float(c.gt_normal_edge.mean().item())))
     return dict(seed=torch.initial_seed(),points=req["count"],xyz=I.sha(C.cpu(gauss.get_xyz)),cameras=rows,
-                config=vars(a).copy(),extent=float(s.cameras_extent))
+                config=json.loads(json.dumps(vars(a),allow_nan=False)),extent=float(s.cameras_extent))
 class InitDone(Exception):pass
 def argv(src,model):
     return ["-s",str(src),"-m",str(model),"--dataset_name","DTU","--resolution","2","--iterations","10000",
