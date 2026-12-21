@@ -29,6 +29,9 @@ def launch(arm,full=False):
     import scene.cameras as cam
     import gaussian_renderer as ren
     assert Path(dp._C.__file__)==obj and Path(cam.__file__)==root/"scene/cameras.py" and Path(ren.__file__)==root/"gaussian_renderer/__init__.py"
+    # The container enables TF32 even in 4x4 camera bmm (0.028 pixel error in the first camera).
+    torch.backends.cuda.matmul.allow_tf32=False
+    assert torch.get_float32_matmul_precision()=="highest"
     return root
 def tensor(a,grad=False):
     return torch.tensor(a,dtype=torch.float32,device="cuda",requires_grad=grad)
