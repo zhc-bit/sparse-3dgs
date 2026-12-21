@@ -7,8 +7,8 @@ VROOT=rec.base(45)/"results/45F4-extra/videos1"
 ROOT=rec.base(44)/"results/44G26-extra"
 KEYS=L.KEYS
 JACK={"bonsai5":"f8c05a859ae35a611c04545209a13d8ff2043c2f6c508dbd0706ba604fec9798","bonsai3":"71f1a491be0a87fda58740c863962d2dae44b2da9529371e057f73dc977c39f5","garden5":"bd55ccad1fd7cf69d0099ae8367f7b76a5ebabf4b314fbfaf14a610210e0ba8d","garden3":"1dde2058afd6f1d9312cfe28b1276500c7bbd7693abe0174c8c815fd74b51bef"}
-VIDEO="560a80bc2776429c0339c476f853b8bf5b5d5f28e8889d27cec19baa9145e0b3"
-COMMIT="a3c868716f2152196504c58a757a27508d429b69"
+VIDEO="55e4a4c8a71f3cfdb46210e356aa5ad97084bbeddffa843e978bfa6ee2463b0a"
+COMMIT="4fb77b084f9c6e10cfa7b9515996ce02235d4f11"
 ROUTE="6adf56045d885a403f3f2fdcded33ecf8af0cef49ba267573114e67986e1fc05"
 NAMES=("Low","Fixed","DC","Shift","Minus","Centered","Raw","Seed1","Seed2","Mean","Both","Jack","JackPlus","JackShift")
 def dest(t,k,phase):
