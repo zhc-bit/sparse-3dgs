@@ -13,7 +13,7 @@ import r51_layers as L,r51_read as A,r48_depth as D
 from r48_depth import eng,E,V,R,J,sha,read,load,M,k,Q,B,sets
 VERSION=sha(Path(__file__).resolve())
 SRC=J/'results/50C'
-OUT=J/'results/50Paths'
+OUT=J/'results/50Paths-v2'
 tags=['F0','F2','F4']
 def paths():
     chains={a:['start','pivot',*([a+'post'] if a!='F0' else []),a+'end',a+'solve',a+'first',a+'median',a+'mesh'] for a in tags}
@@ -85,7 +85,7 @@ def audit_one(n,v,kv,ex,y,scene,e,fields,pre,color,labdir,extra,ordered,comparis
         start=torch.nn.functional.pad(counts.cumsum(0),(1,0));rr=torch.arange(len(sel),device='cuda').repeat_interleave(counts.long())
         ix=ptr[sel[rr]].long()+torch.arange(len(rr),device='cuda')-start[rr]
         ix=ix[b['table'][ix,2]>0]
-        pos=ix.searchsorted(ptr[sel].long())
+        pos=torch.searchsorted(ix,ptr[sel].long())
         firstid=torch.full_like(sel,-1)
         if len(ix):
             match=torch.cat([ix,ix.new_tensor([len(b['uid'])])])[pos]
