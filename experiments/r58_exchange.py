@@ -35,13 +35,16 @@ def shape(w,u,v,b,bank):
     allstep,tr=solve(w,u,dv,m)
     assert torch.equal(z+.001*allstep,T(v['z']))
     each={};tracks=dict(combined=tr)
-    for shift in (1,2):
-        paths=[(i,(i+shift)%3) for i in range(3)]
-        a=torch.stack([bank[ij]['cycle'] for ij in paths])
-        d=torch.stack([bank[ij]['d'] for ij in paths])
-        step,history=solve(w,u,torch.where(a,d,0.),a)
-        tracks[str(shift)]=history
-        for idx,(i,j) in enumerate(paths):each[i,j]=step[idx]
+    # The legacy PCG reduces its dot products over every camera. Solve an
+    # isolated RHS per directed pair to keep its Krylov coefficients separate.
+    for i,j in permutations(range(3),2):
+        a=torch.zeros_like(m);d=torch.zeros_like(dv)
+        a[i]=bank[i,j]['cycle']
+        d[i]=torch.where(a[i],bank[i,j]['d'],0.)
+        step,history=solve(w,u,d,a)
+        assert not any(step[r].any() for r in range(3) if r!=i)
+        tracks[f'{i}{j}']=history
+        each[i,j]=step[i]
     assert len(each)==6
     return each,allstep,tracks
 def rescan(n,w,K,im,z,b,singles,allstep,tag):
