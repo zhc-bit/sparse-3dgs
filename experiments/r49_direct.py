@@ -70,7 +70,7 @@ def summarize(rows,fields,metrics):
     for group,a in g.items():
         s=dict(zip(fields,group))
         for t in metrics:
-            v=[float(r[t]) for r in a if t in r and r[t] is not None]
+            v=[float(r[t]) for r in a if t in r and r[t] not in (None,'')]
             if v:s[t]=mean(v)
         out.append(s)
     return out
