@@ -20,7 +20,7 @@ def verdict(w,z,i,j,uv,x,fold):
     folded=valid&(abs(x0-x1)<=1.)&(H.gather(r,i0)<.38)
     return dict(q=q,t=t,d=d,folded=folded,gap=gap,score=v,uniqueness=alt-v)
 def integrate(w,K,im,z,i,j,points):
-    uv=H.uvgrid(*z.shape[-2:]);e=T(w['E']);ki=torch.linalg.inv(T(w['K'][i]))
+    uv=H.uvgrid(*z.shape[-2:]);e=T(w['E']);ki=torch.linalg.inv(T(w['K'][i])).T
     channel=T([.299,.587,.114]);right=im[j]@channel
     y=((uv[...,0]+uv[...,1]).long()%2).float();fold=torch.stack([y,1.-y])
     x=torch.linspace(-12,12,49,device=z.device)
@@ -61,9 +61,15 @@ def raw(n,trip,w,u,b):
     custom={t:{} for t in TAGS}
     tic=A.N.sync();ref=k.measure39(0,w,K,im,z)
     assert torch.equal(ref['cycle_valid'],T(b['valid']).bool()) and torch.equal(ref['cycle'],T(b['d']))
-    test=integrate(w,K,im,z,0,1,[(0.,0.)])
-    for a in test.values():
-        assert torch.equal(a['d'],T(b['e01_d'])) and torch.equal(a['folded'],T(b['e01_folded']).bool())
+    center={}
+    for i,j in permutations(range(3),2):
+        test=integrate(w,K,im,z,i,j,[(0.,0.)])
+        for a in test.values():
+            key=f'e{i}{j}_'
+            assert torch.equal(a['d'],T(b[key+'d'])) and torch.equal(a['folded'],T(b[key+'folded']).bool())
+        center[i,j]=test['Phase']
+    central=fused(center,w,z)
+    assert all(torch.equal(central[t],ref[t]) for t in central)
     print('CHECK',n,int(ref['cycle_valid'].sum()),round(A.N.sync()-tic,3),flush=True)
     tic=A.N.sync()
     for i,j in permutations(range(3),2):
@@ -86,4 +92,4 @@ def maker(n,trip,w,src,u,v,b):
     return refine(n,w,u,b,raw(n,trip,w,u,b))
 if __name__=='__main__':
     assert __debug__ and sys.argv[1:]==['build']
-    build('R54A',P,TAGS,maker,'4 subrays in an axial footprint. Integrate matching cost vs average color. Same U70, 49 hypotheses, cycle, S, T and field.','54limitA',1320000000)
+    build('R54A1',P,TAGS,maker,'4 subrays in an axial footprint. Integrate matching cost vs average color. Same U70, 49 hypotheses, cycle, S, T and field.','54limitA',1320000000)
