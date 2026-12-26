@@ -60,6 +60,7 @@ def stats():
         for key in vals[S.DEV[0],'Gate']:
             p=S.T.dist(S.DEV,*[[vals[n,t][key] for n in S.DEV] for t in [x,y]],1 if high(key) else -1)
             diff.append(dict(x=x,y=y,key=key,**p))
+            if key in ('fg_hit5','fg_miss_rate'):z[key]=p['diff']
             if key=='keep':assert abs(p['diff']+z['mean'])<1.e-8
         z.update({f'gain{n}':vals[n,y]['keep']-vals[n,x]['keep'] for n in S.DEV})
         effects.append(z)
