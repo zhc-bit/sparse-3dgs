@@ -14,6 +14,10 @@ assert __debug__ and V in J.parents and J.resolve()==J
 mode,label=sys.argv[1:3]
 assert re.fullmatch('[a-zA-Z0-9]+',label) and mode in ('audit','link','check','unshare')
 journal=J/'reports'/('dedup-'+label+'.jsonl')
+def custom(p):
+    # lustre.lov belongs to the filesystem and describes the inode layout.
+    # All user, security and ACL attributes remain explicit exclusions.
+    return set(os.listxattr(p))-{'lustre.lov'}
 def candidate(s):
     t=Path(s);a=t.parts
     if not re.fullmatch('sparse-round([1-9]|[1-3][0-9]|4[0-6])',a[0]) or len(a)<4:return False
@@ -47,7 +51,7 @@ def journal_record(v):
         fd.write(json.dumps(v,sort_keys=True)+'\n');fd.flush();os.fsync(fd.fileno())
 def replace(a,b,aa,bb,h):
     assert aa[0]==bb[0] and aa[1]!=bb[1] and aa[2]==bb[2] and aa[4:6]==bb[4:6] and bb[-1]==1
-    assert aa==stamp(a) and bb==stamp(b) and not os.listxattr(a) and not os.listxattr(b)
+    assert aa==stamp(a) and bb==stamp(b) and not custom(a) and not custom(b)
     tmp=b.with_name('.48link-'+str(os.getpid())+'-'+str(bb[1]))
     assert not tmp.exists() and not tmp.is_symlink()
     os.link(a,tmp)
@@ -94,7 +98,7 @@ def main():
         for p,ino in files:
             if not p.exists():continue
             st=stamp(p)
-            if st[-1]!=1 or st[1]!=ino or st[2]!=n or os.listxattr(p):continue
+            if st[-1]!=1 or st[1]!=ino or st[2]!=n or custom(p):continue
             groups[st[0],st[4],st[5],sample(p)].append((p,st))
         for pairs in groups.values():
             if len(pairs)<2:continue
