@@ -27,13 +27,15 @@ def potential():
         data=rows(p/'tasks.csv');assert len(data)==3456
         for n in NS:
             a=[r for r in data if int(r['scan'])==n]
-            root=lambda k:{int(r['task']) for r in a if k is None or int(r[k])}
+            root=lambda k:{int(r['task']) for r in a if k is None or float(r[k])>0.}
             assert len(root(None))==24 and len(a)==864
             assert all(len({row['net'] for row in a if int(row['task'])==j})==1 for j in root(None))
             both=root('tight')&root('net')
             assert both==root('netTight')
             out.append(dict(cohort=name,scan=n,requests=len(a),unique_ids=24,depth_upper=len(root('net')),
                 two_controls=len(root('tight')),both=len(both),both_ids='/'.join(map(str,sorted(both))),
+                upper_pos_sum_mm2=sum({int(x['task']):max(0.,float(x['net'])) for x in a}.values()),
+                upper_intersection_mm2=sum({int(x['task']):float(x['net']) for x in a if int(x['task']) in both}.values()),
                 strong=len(root('strongTight')),seal=h))
             print('TASK',name,n,len(root('net')),len(root('tight')),len(both),flush=True)
     R.table(W/'upper-tasks.csv',out)
@@ -126,6 +128,8 @@ def main():
     if sys.argv[1]=='seal':
         files=[W/(name+'.csv') for name in ('upper-tasks','motion','nominal-only','pipes')]
         assert all(p.exists() for p in files)
+        assert len(rows(files[0]))==8 and len(rows(files[2]))==16 and len(rows(files[3]))==275
+        assert all(not int(x['late_good']) for x in rows(files[1]) if x['model'] in ('cami2v','viewcrafter'))
         R.seal(W,dict(origin=sha(K/'sealed.json'),program=sha(Path(__file__)),generation=0,edits=0),files,
             eligible=False,reason='No DTU pair with two distinct physically supported tasks localized by two seeds. Camera commands and pixel agreement do not establish actual pose or target layer. No P1b certificate.',B=False)
         R.verify(W);print('A_STOP',sha(W/'verified.json'))
