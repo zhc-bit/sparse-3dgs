@@ -49,7 +49,7 @@ def report(group):
                 saturation=float(last['sat']),temporary=mv['temporary'],average_move=mv['move']['mean'],change=float(t[a]['direct'])))
     for a in arms:
         x=[r for r in records if r['tag']==a];assert len(x)==len(ns)
-        mean=dict(tag=a,**{k:avg(float(r[k]) for r in x) for k in x[0] if k not in ('tag','scan')})
+        mean=dict(tag=a,**{k:avg(float(r[k]) for r in x) for k in x[0] if k not in ('tag','scan','front_excluded')})
         print('FIT',a,*[round(mean[k],6) for k in ['total','motion','training_psnr','photo','saturation','average_move','direct']],flush=True)
         times.append(mean)
     for r in budget:print('BUDGET',r['scan'],r['steps'],round(r['ratio'],5),r['ok'])
