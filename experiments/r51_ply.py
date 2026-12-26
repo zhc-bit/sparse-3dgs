@@ -1,0 +1,126 @@
+"""Verified, lossless compaction of old diagnostic exports. No measurements are replaced.
+Usage: python r51_ply.py list|pack|check|restore [prefix] [max_input_MB] [max_count]
+"""
+import os,sys,json,re,struct,hashlib,zlib,stat,time
+from pathlib import Path
+import numpy as np
+J=Path(os.environ['J'])
+V=Path('/UNICOMFS/sysu_xdliang_5/VRLab')
+assert __debug__ and J.resolve()==J and V in J.parents and J.name.startswith('job-')
+journal=J/'reports/packed-51-early.jsonl'
+def digest(data):return hashlib.sha256(data).hexdigest()
+def info(p):
+    s=p.lstat()
+    assert p.resolve(strict=True)==p and stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_uid==os.getuid() and V in p.parents
+    return [s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,stat.S_IMODE(s.st_mode)]
+def write(f,data):
+    assert f.parent.resolve()==f.parent and V in f.parents and not f.exists()
+    tmp=f.with_name(f.name+'.tmp'+str(os.getpid()))
+    with tmp.open('xb') as h:h.write(data);h.flush();os.fsync(h.fileno())
+    assert not f.exists()
+    os.link(tmp,f);tmp.unlink()
+def packmat(data,s):
+    x=np.frombuffer(data,np.uint8).reshape(-1,s).T.copy()
+    x[:,1:]-=x[:,:-1]
+    return zlib.compress(x.tobytes(),2)
+def unpackmat(buf,s):
+    y=np.frombuffer(zlib.decompress(buf),np.uint8).reshape(s,-1)
+    return np.cumsum(y,axis=1,dtype=np.uint8).T.copy().tobytes()
+def encode(x):
+    assert x.startswith(b'ply\nformat binary_little_endian 1.0\n')
+    a=x.index(b'end_header\n',0,4096)+11
+    header=x[:a];n=int(re.search(rb'element vertex (\d+)',header)[1])
+    match=re.search(rb'element face (\d+)',header)
+    m=int(match[1]) if match else 0
+    stride,rem=divmod(len(x)-a-13*m,n)
+    assert n>0 and not rem and 12<=stride<=1024
+    b=a+n*stride
+    data=[header,packmat(x[a:b],stride),packmat(x[b:],13) if m else b'']
+    return b'K48A'+struct.pack('<III',a,stride,len(data[1]))+b''.join(data)
+def decode(x):
+    assert x[:4]==b'K48A'
+    a,s,l=struct.unpack('<III',x[4:16]);b=a+16;c=b+l
+    assert 0<a<=4096 and 12<=s<=1024 and c<=len(x)
+    return x[16:b]+unpackmat(x[b:c],s)+(unpackmat(x[c:],13) if c<len(x) else b'')
+def approved(p):
+    rel=p.relative_to(V);t=rel.parts
+    if len(t)<6 or not re.fullmatch(r'job-\d+',t[1]):return False
+    if not re.fullmatch(r'[a-zA-Z0-9_.+/-]+',str(rel)) or any(v.startswith('.') for v in t):return False
+    if p.parent.resolve()!=p.parent:return False
+    if any(v.lower() in ('truth','source','input','data','images','datasets','test','real','ground','models','model','weights','ref','reference','original') for v in t):return False
+    if t[0]=='sparse-round16' and t[2] in ('16D1','16D2') and t[-1]=='assembled.ply':
+        return len(t)==7 and re.fullmatch('scan[0-9]+',t[3]) and re.fullmatch('task[0-9]+',t[4]) and t[5] in ('F','N')
+    if t[0]=='sparse-round42' and t[2]=='results' and t[3] in ('42C','42E') and t[-2]=='audit':
+        return re.fullmatch('scan[0-9]+',t[-3]) and re.fullmatch(r'M[0-9]+-(chart|prior)\.ply',t[-1])
+    return False
+def archive(p):
+    return p.with_name(p.name+'.k51z'),p.with_name(p.name+'.k51z.json')
+def process(p,action):
+    assert approved(p)
+    f,g=archive(p)
+    if action=='pack' and not g.exists():
+        sig=info(p);x=p.read_bytes();h=digest(x)
+        if set(os.listxattr(p))-{'lustre.lov'}:return 0
+        if (p.parent/'sealed.json').is_file():
+            q=json.loads((p.parent/'sealed.json').read_bytes())
+            if q.get('files',{}).get(p.name)!=h:return 0
+        y=encode(x)
+        if len(y)>len(x)*.95:return 0
+        assert x==decode(y)
+        if not f.exists():write(f,y)
+        info(f);assert f.read_bytes()==y and info(p)==sig and p.read_bytes()==x
+        m=dict(original=str(p.relative_to(V)),stamp=sig,original_sha=h,archive_sha=digest(y),stored=len(y),code=digest(Path(__file__).read_bytes()))
+        write(g,json.dumps(m,sort_keys=True).encode())
+        del x,y
+    info(g);info(f);m=json.loads(g.read_bytes())
+    assert m['original']==str(p.relative_to(V))
+    buf=f.read_bytes()
+    assert digest(buf)==m['archive_sha'] and len(buf)==m['stored']
+    z=decode(buf)
+    assert len(z)==m['stamp'][2] and digest(z)==m['original_sha']
+    if action=='restore' and not p.exists():
+        write(p,z);os.chmod(p,m['stamp'][4]);os.utime(p,ns=(m['stamp'][3],)*2)
+    release=0
+    if p.exists():
+        sig=info(p);assert p.read_bytes()==z and sig==info(p)
+        if action=='pack':
+            assert sig==m['stamp'] and digest(Path(__file__).read_bytes())==m['code']
+            with journal.open('a') as r:r.write(json.dumps(m)+'\n');r.flush();os.fsync(r.fileno())
+            assert f.read_bytes()==buf and info(p)==sig and json.loads(g.read_bytes())==m
+            p.unlink()
+            assert not p.exists() and digest(decode(f.read_bytes()))==m['original_sha']
+            release=len(z)-len(buf)
+    print(action,m['original'],len(z),len(buf),release,m['original_sha'],flush=True)
+    return release
+def main():
+    action=sys.argv[1];assert action in ['pack','restore','check','list']
+    prefix=sys.argv[2] if len(sys.argv)>2 else ''
+    limit=int(sys.argv[3])*1000000 if len(sys.argv)>3 else 1100000000
+    count=int(sys.argv[4]) if len(sys.argv)>4 else 5000
+    src=[]
+    for line in (J/'reports/files48.txt').read_text().splitlines():
+        if line.endswith('.ply') and len(line.split(' ',3))==4:
+            n,links,_,rel=line.split(' ',3)
+            if links=='1' and n.isdigit() and rel.startswith('sparse-round'):src.append(n+' '+str(V/rel))
+    todo=[]
+    for s in src:
+        n,k=s.split(' ',1);p=Path(k)
+        if not k.startswith(str(V)+'/') or not str(p.relative_to(V)).startswith(prefix) or int(n)>limit:continue
+        if not p.name.endswith(".ply") or not approved(p):continue
+        if action in ("list","pack") and archive(p)[1].exists():continue
+        if action in ('pack','list') and not p.exists():continue
+        if action in ('restore','check') and not archive(p)[1].is_file():continue
+        if action=='restore':assert prefix==str(p.relative_to(V))
+        todo.append((int(n),p))
+    todo=sorted(todo)[:count];print('scope',len(todo),sum(n for n,p in todo),flush=True)
+    total=0
+    for n,p in todo:
+        if action=='list':print(n,p.relative_to(V))
+        else:
+            if action=='pack' and (p.lstat().st_nlink!=1 or info(p)[2]!=n):continue
+            try:total+=process(p,action)
+            except (AssertionError,ValueError) as exc:
+                if action!='pack' or not p.exists() or archive(p)[1].exists():raise
+                print('SKIP',p.name,str(exc)[:120],flush=True)
+    print('OK',action,len(todo),total,flush=True)
+if __name__=='__main__':main()
