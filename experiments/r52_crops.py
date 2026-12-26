@@ -68,7 +68,9 @@ def selected(n):
         raw=Path(z['file']);assert raw.resolve()==raw and K.ROOT in raw.parents and sha(raw)==z['sha256']
         a=cv2.imread(str(raw),cv2.IMREAD_UNCHANGED);assert a.shape==(1200,1600,3)
         src=get(f'images/{idx:04d}.png')
-        b=cv2.imread(str(src),cv2.IMREAD_UNCHANGED);assert b.shape==(h,w,3)
+        with src.open('rb') as head:assert head.read(26)[24:]==b'\x08\x06'
+        # Match process_image(), which uses only RGB for training. Never consume alpha for K5.
+        b=cv2.imread(str(src),cv2.IMREAD_COLOR);assert b.shape==(h,w,3)
         off=np.rint(K0[:2,2]-[777.,581.]).astype(int)
         x,y=map(int,off)
         assert (x,y)==(46,38) and np.array_equal(a[y:y+h,x:x+w],b),(n,idx)
@@ -92,7 +94,7 @@ def selected(n):
             with dest.open('xb') as h1:h1.write(buf)
         assert np.array_equal(cv2.imread(str(dest),cv2.IMREAD_UNCHANGED),rgb)
         views.append(dict(file=str(dest),sha256=sha(dest),K=C.tolist(),w2c=E.tolist()))
-        log.append(dict(camera=idx,release_camera=ci,hash=sha(src),original=sha(raw),crop=[x,y,w,h],same_pixels=True,
+        log.append(dict(camera=idx,release_camera=ci,hash=sha(src),original=sha(raw),crop=[x,y,w,h],same_pixels=True,alpha_used=False,
           pinhole=A.tolist(),pose_error=err,ray_error=rayerr,offset_exact_minus_center=(K0[:2,2]-off-A[:2,2]).tolist()))
     K.put(target,dict(name=obs['name'],units='m',aperture='rectified',photos=views))
     receipt=dict(manifest=sha(target),images=[a['sha256'] for a in views],scan=n,source=sha(f),views=log,unit=unit,
