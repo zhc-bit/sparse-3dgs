@@ -24,7 +24,11 @@ def scan(n,p,req):
     trip,w,h=B.inputs(n);src,u,c,v=parent(n,w,h)
     R.put(p/'request.json',req)
     b=load(src/'stereo-U70/measurement.npz')
-    obs,details,base=E.collect(n,trip,w,u,v,b)
+    obs,di,base=U.collect(n,trip,w,u,b)
+    other,dj,b2=W.collect(n,trip,w,u,b)
+    assert all(torch.equal(base[t][key],b2[t][key]) for t in base for key in base[t])
+    obs.update(other)
+    assert list(obs)==TAGS
     obs.update(base)
     positions=endpoints(n,'R58B',LOCK['R58B'],U.TAGS,obs,trip,w,u,b)
     positions.update(endpoints(n,'R58C',LOCK['R58C'],W.TAGS,obs,trip,w,u,b))
