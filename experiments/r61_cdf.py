@@ -87,9 +87,9 @@ def choice(seq,frac,low):
     change[0]=b[0]>=frac
     rid=r[change]
     assert (torch.diff(rid)>0).all() and torch.equal(rid,torch.where(mass>.5)[0])
-    out=low.clone();y=z[change]*.001
+    out=low.clone();mm=z[change];y=(mm.double()/1000.).float()
     # Keep the exact frozen float for numerical ties.
-    update=hit[rid]&((y-low[rid]).abs()>.0000002)
+    update=hit[rid]&((mm-low[rid]*1000.).abs()>=.0002)
     out[rid[update]]=y[update]
     assert torch.equal(out>.01,hit)
     return out
@@ -128,8 +128,27 @@ def method(w,u,b,trip,n,data,med):
                 grids.append(y.view(504,672))
             yy=torch.stack(grids)
             if not resort and name=='Base':
-                assert int((yy!=base).sum())<=10
-                print('MISMATCH',n,int((yy!=base).sum()),flush=True)
+                # The replayed FP32 detector has already matched all original depths.
+                # If FP64 chooses a different event, require an optical tie:
+                # FP64 CDF at or before the original onset straddles 0.5 to FP32 roundoff.
+                bad=(yy!=base)
+                print('MISMATCH',n,int(bad.sum()),float((yy-base).abs().max()),flush=True)
+                for i,(q,x) in enumerate(rays):
+                    take=torch.where(bad[i].flatten())[0]
+                    if not len(take):continue
+                    _,j,_=replay(e,q,geo)
+                    assert len(take)<512
+                    top=0.
+                    for ix in take.tolist():
+                        l=int(q['ptr'][ix]);v=int(j[ix]);assert v>=l
+                        a=x[q['ids'][l:v+1].long()]*q['factor'][l:v+1]
+                        a=a[a>=1./255.].double()
+                        pre=(1.-a[:-1]).prod()
+                        post=pre*(1.-a[-1])
+                        gap=float(torch.minimum(abs(pre-.5),abs(post-.5)))
+                        top=max(top,gap)
+                        assert gap<max(1,len(a))*1.3e-7,(i,ix,gap)
+                    print('TIE',n,i,len(take),top,flush=True)
                 continue
             tag=prefix+name
             grid[tag]=k.arr(yy)
@@ -140,4 +159,4 @@ def method(w,u,b,trip,n,data,med):
     return {t:grid[t] for t in TAGS},diag
 if __name__=='__main__':
     assert __debug__ and sys.argv[1:]==['build']
-    run('R61B1',P,TAGS,method,'61limitB1',1850000000,'Leave one source loss out. Optical tail readout with ray order and tile order, relative to the original detection. Truncated L1 breakpoint solution.')
+    run('R61B2',P,TAGS,method,'61limitB2',1850000000,'Leave one source loss out. Optical tail readout with ray order and tile order, relative to the original detection. Truncated L1 breakpoint solution.')
