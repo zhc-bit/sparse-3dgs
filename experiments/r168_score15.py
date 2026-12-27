@@ -27,7 +27,7 @@ def guard():
 def step(arm):
     assert arm in ROSTER and set(SCANS)==set(E.sets['all'])
     guard()
-    pin,pack=E.records('R168A','all',ROSTER)
+    pin,pack=E.records(SRC,'all',ROSTER)
     scenes=read(SRC/'all-sealed.json',pin)
     for n in SCANS:
         lock=read(SRC/f'scan{n}/sealed.json',scenes[str(n)])
