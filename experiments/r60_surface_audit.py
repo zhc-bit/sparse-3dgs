@@ -91,7 +91,7 @@ def scan(n,p,req,engine):
             assert np.isfinite(y).all()
             optics.append(dict(scan=n,tag=tag,position=int(info['positions']==original['positions']),
                 same=float(rr.get('same',0)),total=float(rr.get('total',0)),zero=float(rr.get('zero',0)),
-                high=float(info['raw_rate']['high']),low=float(info['raw_rate']['low']),
+                high=float(info['raw_rate']['meanhigh']),low=float(info['raw_rate']['meanlow']),
                 delta=1000.*float(abs(y[both]-med[both]).mean()),moved=float((abs(y[both]-med[both])>.001).mean()),
                 holes=int((~sel&(med>.01)).sum()),found=int((sel&(med<=.01)).sum()),loss=info['raw_rate']['loss']))
         verts,tris=grid.merge(k.grid(w,y));mesh=X.o.io.read_triangle_mesh(str(d/'surface.ply'))
