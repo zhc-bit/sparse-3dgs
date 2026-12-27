@@ -3,11 +3,11 @@ from r52_ms_rays import S,X,eng
 from r53_build import A,B,J,R,k,T,sha,read,load
 import numpy as np,math,torch,gc
 from pathlib import Path
-P=sha(Path(__file__).resolve());ROOT=J/'results/R155A'
+P=sha(Path(__file__).resolve());ROOT=J/'results/R155A2'
 def scene(n):
     path=ROOT/f'scan{n}';v=read(ROOT/'all.json')[str(n)]
     R.match(path/'verified.json',v);r=R.verify(path)
-    assert r['request']['program']=='8ab992c66e766dad18ab6a632da7f21f1e0a12c6f4235216d4ff9e210a711530'
+    assert r['request']['program']=='3bb6193ecacb2e9da2dce80aaaba06c592e34ed89bfb1d65fb8a3564259f9b68'
     trip,w,h=B.inputs(n);y,_,_,pins=X.profiles(n,w);y=T(y,torch.float64)
     src=A.ROOT/f'scan{n}'
     reg=load(R.match(src/'regions.npz',read(src/'sealed.json')['tables']['regions.npz']))

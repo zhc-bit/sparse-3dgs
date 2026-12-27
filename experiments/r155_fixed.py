@@ -11,8 +11,8 @@ from scipy.io import loadmat
 from scipy.spatial import cKDTree
 import r48_eval as Q
 
-SRC=J/'results/R155A'
-PIN='8ab992c66e766dad18ab6a632da7f21f1e0a12c6f4235216d4ff9e210a711530'
+SRC=J/'results/R155A2'
+PIN='3bb6193ecacb2e9da2dce80aaaba06c592e34ed89bfb1d65fb8a3564259f9b68'
 ROOT=J/'reports/155Fixed'/P[:12]
 NAMES=['Pile','Color','Gray','Shuffle','Self','OnlyS','OnlyT']
 PRIMARY='Color'

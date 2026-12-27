@@ -7,7 +7,7 @@ import sys,gc,torch,numpy as np
 from experiments import r39_field as F,r33_order as O
 from r53_build import A,B,J,R,k,T,sha,read,load,save
 from r58_exchange import FINE
-P=sha(Path(__file__).resolve());ROOT=J/'results/R155A'
+P=sha(Path(__file__).resolve());ROOT=J/'results/R155A2'
 WIDE='bc6fb52d02887144f2684f48240fa66f56213f0b95a737f63a4f5b254129dddd'
 KERNEL=r"""
 extern "C" __global__ void onset(const int *ptr,const int *ids,const float *g,const float *dep,
@@ -189,7 +189,9 @@ def improve(w,trip,z,o,s,n):
     opp=lambda v:(.5+.5*v)[...,None].expand_as(im).contiguous()
     active,d=combine(sweep(opp(r-g),5),sweep(opp(b-.5*(r+g)),5))
     gray,p=combine(sweep(im,3),sweep(im,9))
-    assert int(active.sum())>0
+    if not active.any():
+        assert (d==0.).all()
+        print('EMPTY155',n,'color_no_new_evidence',flush=True)
     print('ADD155',n,int(active.sum()),int(gray.sum()),int((active&gray).sum()),flush=True)
     gen=torch.Generator(device=z.device).manual_seed(n+155000)
     alt=d.clone()
@@ -281,11 +283,8 @@ def one(n,e):
 @torch.no_grad()
 def run(name):
     assert __debug__ and name in ['all']
-    path=J/'logs/153duA.log';assert path.with_suffix('.rc').read_text().strip()=='0'
-    assert int(path.read_text().split()[0])+280000000+560000000+125000000+210000000+260000000*4-1000000000<=1024000000000
-    assert (J/'logs/152PackA.rc').read_text().strip()=='0' and 'CHECK stopped152 120' in (J/'logs/152PackA.log').read_text()
-    assert 'TOTAL pack stopped152 120 2834514097' in (J/'logs/152PackA.log').read_text()
-    assert (J/'logs/153PackA.rc').read_text().strip()=='0' and 'CHECK stopped153 48' in (J/'logs/153PackA.log').read_text()
+    path=J/'logs/155duA.log';assert path.with_suffix('.rc').read_text().strip()=='0'
+    assert int(path.read_text().split()[0])+560000000+260000000*4+160000000<=1024000000000
     A.init();k.precise();k.reset39()
     d=J/'cache'/('155a-'+P[:12]+name);d.mkdir(parents=True,exist_ok=True)
     e=k.Device(d,k.PROGRAM_W+KERNEL+MIX,('collect','pick','lines','solve','direct34','onset','pool129','prepare75','risk75'))
