@@ -105,7 +105,7 @@ from r58_exchange import G,extra
 import os,time
 TAGS=['NoCal','NoProp','Wide','Full','Zero']
 SRC=J/'results/R168A'
-ROOT=J/'results/R169A'
+ROOT=J/'results/R169B'
 SCANS=[24,37,40,106,55,63,65,69,83,97,105,110,114,118,122]
 assert set(SCANS)==set(B.DEV+B.SIX+B.K.NEW)
 cache={}
@@ -202,7 +202,7 @@ def guard():
     assert (J/'logs/169xduA.rc').read_text().strip()=='0'
     base=int((J/'logs/169xduA.log').read_text().split()[0])
     credit=int([l for l in (J/'logs/169PackA.log').read_text().splitlines() if l.startswith('COLD ')][-1].split()[2])
-    assert base-credit+75*15500000+2*810000000+380000000<1024000000000
+    assert base-credit+75*30000000+2*810000000+380000000<1024000000000
     assert sha(Path(__file__).parent.parent/'85aed87753b87457989cad9a706496b758b38ae9/r169_archive.py')=='4d9fabd7b5526ab8e1cdfdeb046986ca7cf305943d37d538739f16bb67cdeff3'
 def predict(n,tag,trip,w,front,d,dest):
     guard()
@@ -230,7 +230,7 @@ def predict(n,tag,trip,w,front,d,dest):
             with R.produce(dest/name) as f:f.write((d/name).read_bytes())
     a=dict(scan=n,model=proof['field']['sha'],geometry=proof['field']['geometry'],mesh=proof['mesh']['sha'])
     R.put(dest/'sealed.json',dict(request=req,record=a,files={f.name:sha(f) for f in dest.iterdir() if f.is_file() and f.name!='sealed.json'}))
-    assert sum(f.stat().st_size for f in dest.iterdir() if f.is_file())<15500000
+    assert sum(f.stat().st_size for f in dest.iterdir() if f.is_file())<30000000
     print('PRED169',tag,n,sha(dest/'sealed.json'),pack.stat().st_size,flush=True)
 def measure(n,tag,d,dest):
     import r48_eval as E
