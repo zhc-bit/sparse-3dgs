@@ -6,7 +6,7 @@ import sys,gc,torch,numpy as np
 from experiments import r39_field as F,r33_order as O
 from r53_build import A,B,J,R,k,T,sha,read,load,save
 from r58_exchange import FINE
-P=sha(Path(__file__).resolve());ROOT=J/'results/R72B'
+P=sha(Path(__file__).resolve());ROOT=J/'results/R72B1'
 WIDE='bc6fb52d02887144f2684f48240fa66f56213f0b95a737f63a4f5b254129dddd'
 KERNEL=r"""
 extern "C" __global__ void onset(const int *ptr,const int *ids,const float *g,const float *dep,
@@ -75,7 +75,7 @@ def one(n,e):
     ori=torch.where(m,y,0.);z0,st=fit(ori)
     bad=((z0>0)!=(median>.01))|((z0>0)&((z0-1000.*median).abs()>.0002))
     mismatch=float(bad.float().mean())
-    print('REPLAY',n,mismatch,int(pool.sum()),flush=True)
+    print('REPLAY',n,mismatch,int(cert.sum()),flush=True)
     assert mismatch<.005
     save(d/'baseline.npz',z=k.arr(z0),pool=cert.cpu().numpy())
     rng=torch.Generator(device=s.device).manual_seed(720200+n)
