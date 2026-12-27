@@ -37,7 +37,9 @@ def path(e,q,x,sort):
         del key,v,rid
     row=torch.empty_like(a,dtype=torch.int32)
     f=torch.empty_like(z,dtype=torch.float64)
-    e('seq',n,ptr,a,g,x,f,row,n)
+    # Device checks 32-bit tensors. The kernel writes the same aligned 64-bit allocation through its double pointer.
+    assert f.data_ptr()%8==0 and f.is_contiguous()
+    e('seq',n,ptr,a,g,x,f.view(torch.int32),row,n)
     mass=torch.where(ptr[1:]>ptr[:-1],f[(ptr[1:]-1).clamp_min(0).long()],0.)
     # All eligible events, including the physically tiny tail skipped by
     # the colour renderer. The detector is unchanged and never resurrected.
@@ -138,4 +140,4 @@ def method(w,u,b,trip,n,data,med):
     return {t:grid[t] for t in TAGS},diag
 if __name__=='__main__':
     assert __debug__ and sys.argv[1:]==['build']
-    run('R61B',P,TAGS,method,'61limitB',1850000000,'Leave one source loss out. Optical tail readout with ray order and tile order, relative to the original detection. Truncated L1 breakpoint solution.')
+    run('R61B1',P,TAGS,method,'61limitB1',1850000000,'Leave one source loss out. Optical tail readout with ray order and tile order, relative to the original detection. Truncated L1 breakpoint solution.')
