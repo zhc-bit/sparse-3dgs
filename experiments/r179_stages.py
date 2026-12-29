@@ -165,7 +165,7 @@ def main():
         a,b=evaluate(e,n,data,np.stack(gt))
         scores.extend(a)
         pairs.extend(b)
-        info[n]=dict(models=meta,ground=proof)
+        info[str(n)]=dict(models={str(k):v for k,v in meta.items()},ground=proof)
         for N in (3,5,10):
             r=refs[n,N]
             m=e.load_model(c,(j/r["file"]).parent,r["sha256"],"primary")
@@ -183,8 +183,10 @@ def main():
              index_sha=args.sha256,sources=info,files=files,rows=len(scores),
              notes="Original source views only. P90 excludes misses, capped costs count misses. No holdout or CD.")
     cp=out/"complete.json"
+    payload=json.dumps(obj,sort_keys=True,allow_nan=False)
+    need(e.sig(json.loads(payload))==e.sig(obj),"noncanonical keys")
     with cp.open("x") as f:
-        json.dump(obj,f,sort_keys=True,allow_nan=False)
+        f.write(payload)
     h=e.sha(cp)
     need(e.sig(e.read(cp,h))==e.sig(obj),"receipt")
     print("DONE179TRACE",out,h,flush=True)
