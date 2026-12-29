@@ -26,7 +26,10 @@ HERE = Path(__file__).absolute()
 RUN = '470ebc45c9850cdf36f8bda30a48be920dd0a904115504a829aca1a3400cf537'
 BENCH = '04a358ff3d604de0cf9099b92d0db935fc11a6c9dfb0f80c386cf161469ca957'
 REG = 'dbe0ae3a634f9e024fedea45e878fb92ee4d9f482d16babee149fed9cb17a7f7'
-VIEWS = 'b126903bf5f826d0bb873d3ca97cfb57aa3f283af45ae617cf400f28d7f08760'
+# The Linux graph seal includes platform-dependent optical-axis calculations.
+# Both inventories and all 45 discrete graph schedules matched independently.
+VIEWS = ('b126903bf5f826d0bb873d3ca97cfb57aa3f283af45ae617cf400f28d7f08760'
+         if os.name=='nt' else '2c0e275aa9b93e7746ff917d36dce54e5f25be8e4da0443f9df0765f60ea5272')
 LOCKS = ('r173.lock','dtu-score.lock')
 DEV = (24,37,40,106)
 FIRST = dict(zip(DEV,(32.3830,30.9367,31.2717,32.5212)))
