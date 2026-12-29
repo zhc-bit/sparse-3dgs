@@ -154,7 +154,7 @@ def main():
             if N==3:
                 fixed=m
             else:
-                e.r.pair(m,fixed)
+                c.r.pair(m,fixed)
                 need(m.camera==fixed.camera,"calibration")
             data[N],meta[N]=freeze(e,m)
             for i,q in enumerate(meta[N]["cameras"]):
