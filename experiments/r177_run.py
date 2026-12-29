@@ -202,7 +202,8 @@ def compute(C,W,tag,engine,d,cfg,args,event):
     C.R.put(d/"request.json",request)
     fd = d/"Pile"
     C.torch.cuda.empty_cache()
-    field,info = O.solve(C,w,data,cache,fd,label=cfg["optics"],ids=ids,event=event,
+    # Optics writes a PTX directory. Deployment requires a fresh directory.
+    field,info = O.solve(C,w,data,cache,d/"calibration",label=cfg["optics"],ids=ids,event=event,
                          cuda_cache_gib=args.device_gib,host_cache_gib=args.host_gib)
     C.R.put(d/"optics.json",info)
     event("optics")
