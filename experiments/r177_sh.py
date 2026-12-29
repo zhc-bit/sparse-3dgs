@@ -11,7 +11,10 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from .r43_points import design
+if __package__:
+    from .r43_points import design
+else:
+    from experiments.r43_points import design
 
 REG = .035
 MAX32 = (1 << 32) - 1
