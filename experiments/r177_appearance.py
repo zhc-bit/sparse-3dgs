@@ -341,7 +341,7 @@ def direct_mesh(C,d,field_pin,geo,reader,w,ids):
 
 
 @torch.no_grad()
-def build(C, w, trip, M, ids, d, request, max_cache_gib=16):
+def build(C, w, trip, M, ids, d, request, max_cache_gib=16, check_sh=None):
     ids = list(map(int,ids))
     need(ids[:3]==[22,25,28] and len(set(ids))==len(ids) and len(ids) in (3,5,10), "nested set")
     need(0 <= max_cache_gib <= 48, "budget")
@@ -370,6 +370,7 @@ def build(C, w, trip, M, ids, d, request, max_cache_gib=16):
         gap = (value-c-f[:,slot]).abs().masked_fill(~supported[:,None],0).amax()
         errors.append(float(gap))
     need(max(errors)<.0005, "training/deployment mismatch")
+    audit = None if check_sh is None else check_sh(C,w,restored,reader,centers,v,b,c)
     del c,v,b,f,payload
     measured = now(xyz.device)
     results = direct_mesh(C,d,stamp,restored,reader,w,ids)
@@ -377,6 +378,7 @@ def build(C, w, trip, M, ids, d, request, max_cache_gib=16):
     info = dict(field_sha=stamp,digest=meta["geometry"],model_bytes=sum((d/p).stat().st_size
                 for p in ("angles.bin","field.json","geometry.npz")),angular=proof,
                 angular_cache=reader.workspace,rows=rows,fit=diag,source_recovery_error=errors,
+                explicit_regression=audit,
                 times=dict(operators=begin-start,fit=fit-begin,save_restore=t-fit,check=measured-t,
                            mesh=finish-measured),mesh=results)
     C.R.put(d/"verification.json",info)
