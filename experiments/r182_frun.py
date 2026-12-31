@@ -208,7 +208,7 @@ def run(args):
     fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
     t = time.monotonic()
     def event(action,**detail):
-        obj = dict(action=action,utc_ns=time.time_ns(),seconds=time.monotonic()-t,
+        obj = dict(action=action,utc_ns=time.time_ns(),elapsed_seconds=time.monotonic()-t,
                    free_bytes=shutil.disk_usage(root).free,**detail)
         with safe(d,d/'events.jsonl').open('a') as f:
             print(json.dumps(obj),file=f,flush=True)
