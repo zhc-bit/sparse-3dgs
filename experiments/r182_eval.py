@@ -1,4 +1,4 @@
-"""Sealed ten-view Pile / MAtCha mesh evaluation with one protocol on four T&T scenes."""
+"""Sealed ten-view Pile, MAtCha and FatesGS meshes under one protocol on four T&T scenes."""
 import argparse
 import fcntl
 import json
@@ -15,6 +15,7 @@ GT_DIRECTORY = "8b2dc4e942e9a4bed70667bfc9f51738ebb5c328186d0bd0be87a61e81e0ae24
 CONTRACTS = {
     "R182": ("Pile", "Pile/surface_world.ply"),
     "R182-MAtCha": ("MAtCha", "mesh/tetra_mesh_binary_search_7.ply"),
+    "R182-FatesGS": ("FatesGS", "mesh/surface_world.ply"),
 }
 
 
