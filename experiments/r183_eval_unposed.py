@@ -46,19 +46,22 @@ def fit(x, y):
     return tr, rot
 
 
-def validate(poses):
+def validate(poses, estimated=False):
     need(poses.shape == (10,4,4) and np.isfinite(poses).all() and
          np.allclose(poses[:,3], [0,0,0,1], atol=1.e-5), "invalid ten c2w matrices")
     rot = poses[:,:3,:3]
-    need(np.allclose(rot.transpose(0,2,1) @ rot, np.eye(3), atol=1.e-4) and
+    # Optimized MASt3R cameras may have small orthogonality residuals. No
+    # estimated rotation enters the mesh transform, which uses centers only.
+    tol = 2.e-3 if estimated else 1.e-4
+    need(np.allclose(rot.transpose(0,2,1) @ rot, np.eye(3), atol=tol) and
          np.all(np.linalg.det(rot) > 0), "invalid rotation matrix")
     return poses
 
 
-def pose_file(d, files):
+def pose_file(d, files, estimated=False):
     obj = load(d/"sfm/cameras.json", files["sfm/cameras.json"])
     need([Path(i).name for i in obj["filepaths"]] == NAMES, "frame order or identity changed")
-    return validate(np.asarray(obj["cams2world"], dtype=float))
+    return validate(np.asarray(obj["cams2world"], dtype=float), estimated)
 
 
 def track(path, count, ids):
@@ -153,7 +156,7 @@ def score(r, work, d, out, s, only):
     ref = track(traj,count,ids)
     metric = np.loadtxt(raw)[:3,:3]
     sfm = load(d/"sfm.json")
-    unposed = pose_file(d,sfm["files"])
+    unposed = pose_file(d,sfm["files"], estimated=True)
     posed = pose_file(old,original["files"])
     # Both diagnostics use the frozen ten poses from their respective cameras.json.
     estimated = diagnostic(unposed,ref,metric)
