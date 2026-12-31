@@ -68,6 +68,11 @@ def reference(root, n, scene):
     key = "R185-Pile" if n == 5 else "R182"
     src = safe(root/"out"/key/scene)
     paths = sorted(src.glob("attempt-*/complete.json"))
+    if n == 10:
+        records = sorted((root/"protocol183/out/Pile"/scene).glob("eval-*/receipt.json"))
+        seals = {(v["attempt"], v["complete_sha256"]) for v in (read(q)["seal"] for q in records)}
+        need(len(seals) == 1, "ambiguous official Pile mesh")
+        paths = [q for q in paths if (str(q.parent),sha(q)) in seals]
     need(len(paths) == 1, ("expected one completed parent", src, paths))
     d = paths[0].parent
     c = read(paths[0])
