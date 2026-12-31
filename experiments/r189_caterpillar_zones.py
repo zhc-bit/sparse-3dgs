@@ -69,7 +69,8 @@ def main():
         check(r['upstream']==driver and r['truth_sha256']==truth and r['tau_m']==TAU)
         mesh=Path(r['mesh'])
         check(ROOT in mesh.resolve().parents)
-        S.sha(mesh,r['world']['sha'])
+        pin=r['seal']['mesh_sha256'] if which=='R189-Pile' else r['world']['sha']
+        S.sha(mesh,pin)
         m=o.io.read_triangle_mesh(str(mesh))
         m.remove_unreferenced_vertices()
         T=np.array(r['original_to_official_colmap'])
