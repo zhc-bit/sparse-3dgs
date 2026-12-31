@@ -89,7 +89,7 @@ def slots(mask, literal, n):
     need(mask.dtype == np.dtype("<u4") and literal.dtype == np.uint8 and
          mask.ndim == 1 and literal.shape == mask.shape, "index type/shape")
     need((literal <= 1).all() and (mask <= (1 << n) - 1).all(), "out-of-range mask or flag")
-    pop = np.array([i.bit_count() for i in range(256)], dtype=np.uint8)
+    pop = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
     m = pop[np.ascontiguousarray(mask).view(np.uint8).reshape(-1, 4)].sum(1, dtype=np.int64)
     need(not ((m >= 16) & (literal == 0)).any() and not ((m < 2) & (literal > 0)).any(), "bad bucket")
     size = np.where(literal, 15, np.maximum(m - 1, 0))

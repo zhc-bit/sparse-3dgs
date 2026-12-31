@@ -61,7 +61,7 @@ def old_dirs(v, n):
         if file.is_absolute() and v in file.parents:
             yield safe(file.parent.parent, v)
     yield safe(old/f'scan{n}', v)
-    for key, part in [('TRIVIEW_DATA', ''), ('R1', 'data'), ('R2', 'e2/data')]:
+    for key, part in [('TRIVIEW_DATA', ''), ('R1', 'data')]:
         if key in os.environ:
             path = Path(os.environ[key])/part/f'scan{n}'
             if v in path.parents:

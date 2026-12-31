@@ -108,7 +108,7 @@ def run(a):
         assert scan == n and h == pin
         return trial, folder
 
-    def query(scan, arm, h):
+    def query(scan, h, arm):
         assert scan == n and arm == 'K5' and pin == h
         return rec.match(mesh, trial['mesh'])
 
