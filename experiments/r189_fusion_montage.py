@@ -28,7 +28,7 @@ PANELS=dict(
 HEAD='Pile   /   Tanks and Temples'
 DETAIL=dict(compare='20 input views   /   Matched camera paths',
             gallery='20 input views   /   TSDF fusion + component filter')
-STATUS=dict(v3='Original grid mesh',two='TSDF + component filter')
+STATUS=dict(v3='Original grid mesh',post='TSDF + component filter')
 
 def read(root,p):
     return json.loads(path(root,p).read_bytes())
@@ -133,7 +133,7 @@ def movie(root,out,kind):
     template,font=canvas(kind,root)
     identity=dict(kind=kind,sources=src,editor=sha(Path(__file__)),renderer=sha(Path(V.__file__)),
                   panel_size=[W,H],positions=[list(b) for b in BOXES],font=font,heading=HEAD,detail=DETAIL[kind],
-                  designation=STATUS if kind=='compare' else dict(two='Filtered for display'),
+                  designation=STATUS if kind=='compare' else dict(post='TSDF fusion + component filter'),
                   note='Original display uses the fixed viewing volume. Other panels use Pile median depth, a unified TSDF surface and a connected component filter. Original reconstruction is retained.')
     dest=path(root,out/(kind+'.mp4'))
     jpg=path(root,out/(kind+'.jpg'))
