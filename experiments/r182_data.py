@@ -122,13 +122,26 @@ def freeze(root, scene, source):
     for name in names:
         rel = "images/" + name
         cid, iid, E = poses[name]
-        w, h, K = cams[cid]
+        cw, ch, raw_K = cams[cid]
         with Image.open(base / rel) as im:
-            need(im.size == (w, h) and im.getexif().get(274, 1) == 1, "calibration mismatch " + name)
+            w, h = im.size
+            need(im.getexif().get(274, 1) == 1, "invalid EXIF " + name)
             im.load()
+        if (cw, ch) != (w, h):
+            need(scene == "Truck" and source == "nvs-bench" and
+                 (cw, ch, w, h) == (1957, 1091, 979, 546) and
+                 (raw_K[0][2], raw_K[1][2]) == (978.5, 545.5), "calibration mismatch " + name)
+        # COLMAP uses pixel corners as coordinates, so rescale before any -0.5 conversion.
+        sx, sy = w/cw, h/ch
+        K = np.diag([sx, sy, 1.]) @ raw_K
+        np.testing.assert_allclose(np.diag([1/sx, 1/sy, 1.]) @ K, raw_K, rtol=1e-12, atol=1e-12)
+        if (cw, ch) != (w, h):
+            np.testing.assert_allclose(K[:2, 2], [w/2, h/2], rtol=0., atol=1e-10)
         centers.append(-E[:3, :3].T @ E[:3, 3])
         photos.append(dict(name=name, file=rel, sha256=checks[rel], width=w, height=h,
-                           K=K, E=E.tolist(), camera_id=cid, image_id=iid))
+                           K=K.tolist(), E=E.tolist(), camera_id=cid, image_id=iid,
+                           calibration_width=cw, calibration_height=ch, K_original=raw_K,
+                           scale_xy=[sx, sy]))
     c = np.stack(centers)
     d = np.linalg.norm(c[:, None] - c[None, :], axis=-1)
     np.fill_diagonal(d, np.inf)
