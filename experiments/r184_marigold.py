@@ -12,6 +12,7 @@ import time
 
 HERE = Path(__file__).absolute()
 ADAPTER = "8898e45c0fa8c1a70cf32801f2d24a40aa0f0aceda570073c7bd133a31e182bb"
+ADAPTER110 = "f32035caecd214354291a48170e1b227d2029a751d465b059e7f96913e7ec734"
 BASELINE = "9640d492806ffeb395f587ae5644743fc0d3c8d9fa4a6eb7ba05adb57785fd91"
 
 
@@ -30,6 +31,8 @@ def dependency(name, pin):
 
 m = dependency("r181_marigold", BASELINE)
 a = dependency("r184_fates", ADAPTER)
+a110 = dependency("r184b_fates", ADAPTER110)
+load, infer = m.load, m.infer
 NAME, REV = m.NAME, m.REV
 need, safe, sha, encode, write = m.need, m.safe, m.sha, m.encode, m.write
 
@@ -44,7 +47,8 @@ def predict(r, root, proof, scans):
     with torch.inference_mode():
         netpack = load(root, torch)
         for n in scans:
-            dest = a.prepare(src, out, n, False)
+            module, pin = (a110, ADAPTER110) if n == 110 else (a, ADAPTER)
+            dest = module.prepare(src, out, n, False)
             for b, v in enumerate(a.IDS):
                 start = time.monotonic()
                 torch.cuda.reset_peak_memory_stats()
@@ -56,7 +60,7 @@ def predict(r, root, proof, scans):
                 d = safe(out, out/f'marigold/scan{n}/view{v}')
                 req = dict(scene=n, camera=v, index=b, photo=sha(photo), rgb=sha(rgb.tobytes()),
                            resize='INTER_AREA 800x600', model=NAME, revision=REV, proof=proof, seeds=seeds,
-                           script=sha(HERE.read_bytes()), adapter=ADAPTER, inference=netpack[-1],
+                           script=sha(HERE.read_bytes()), adapter=pin, inference=netpack[-1],
                            aggregate='median of four independent DDIM relative depths')
                 runhash = write(out, d/'request.json', encode(req))
                 def save_draw(seed, depth, noise, latent):
